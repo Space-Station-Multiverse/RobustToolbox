@@ -21,11 +21,17 @@ internal sealed class Blake2BHasherStream : Stream
         WrappingStream = wrapping;
         _reader = reader;
 
-        CryptoGenericHashBlake2B.Init(ref State, key, outputLength);
+        // Browser-WASM: sodium (blake2b) native is absent; the hash is only an integrity check which
+        // the callers skip on browser, so don't initialize the native state.
+        if (!OperatingSystem.IsBrowser())
+            CryptoGenericHashBlake2B.Init(ref State, key, outputLength);
     }
 
     public byte[] Finish()
     {
+        if (OperatingSystem.IsBrowser())
+            return new byte[OutputLength];
+
         var result = new byte[OutputLength];
 
         CryptoGenericHashBlake2B.Final(ref State, result);
@@ -65,7 +71,7 @@ internal sealed class Blake2BHasherStream : Stream
         var read = WrappingStream.Read(buffer, offset, count);
 
         if (read > 0)
-            CryptoGenericHashBlake2B.Update(ref State, buffer.AsSpan(offset, read));
+            if (!OperatingSystem.IsBrowser()) CryptoGenericHashBlake2B.Update(ref State, buffer.AsSpan(offset, read));
 
         return read;
     }
@@ -78,7 +84,7 @@ internal sealed class Blake2BHasherStream : Stream
         var read = WrappingStream.Read(buffer);
 
         if (read > 0)
-            CryptoGenericHashBlake2B.Update(ref State, buffer[..read]);
+            if (!OperatingSystem.IsBrowser()) CryptoGenericHashBlake2B.Update(ref State, buffer[..read]);
 
         return read;
     }
@@ -91,7 +97,7 @@ internal sealed class Blake2BHasherStream : Stream
         var read = await WrappingStream.ReadAsync(buffer, cancellationToken);
 
         if (read > 0)
-            CryptoGenericHashBlake2B.Update(ref State, buffer[..read].Span);
+            if (!OperatingSystem.IsBrowser()) CryptoGenericHashBlake2B.Update(ref State, buffer[..read].Span);
 
         return read;
     }
@@ -106,7 +112,7 @@ internal sealed class Blake2BHasherStream : Stream
             throw new InvalidOperationException();
 
         WrappingStream.Write(buffer, offset, count);
-        CryptoGenericHashBlake2B.Update(ref State, buffer.AsSpan(offset, count));
+        if (!OperatingSystem.IsBrowser()) CryptoGenericHashBlake2B.Update(ref State, buffer.AsSpan(offset, count));
     }
 
     public override void Write(ReadOnlySpan<byte> buffer)
@@ -115,7 +121,7 @@ internal sealed class Blake2BHasherStream : Stream
             throw new InvalidOperationException();
 
         WrappingStream.Write(buffer);
-        CryptoGenericHashBlake2B.Update(ref State, buffer);
+        if (!OperatingSystem.IsBrowser()) CryptoGenericHashBlake2B.Update(ref State, buffer);
     }
 
     public override void WriteByte(byte value)

@@ -41,29 +41,39 @@ namespace Robust.Shared.Network
             _authLogger.Debug("Public key is {0}", Convert.ToBase64String(CryptoPublicKey));
         }
 
+        /// <summary>Returns the real client endpoint when the transport is a local proxy/relay
+        /// (e.g. the browser WebSocket game relay); otherwise the raw Lidgren endpoint.</summary>
+        private static IPEndPoint GetEffectiveRemoteEndPoint(NetConnection connection)
+        {
+            return ProxyEndPointRegistry.TryGet(connection.RemoteEndPoint, out var real)
+                ? real
+                : connection.RemoteEndPoint;
+        }
+
         private async void HandleHandshake(NetPeerData peer, NetConnection connection)
         {
             try
             {
-                _logger.Verbose($"{connection.RemoteEndPoint}: Starting handshake with peer ");
+                var effectiveEndPoint = GetEffectiveRemoteEndPoint(connection);
+                _logger.Verbose($"{effectiveEndPoint}: Starting handshake with peer ");
 
-                _logger.Verbose($"{connection.RemoteEndPoint}: Awaiting MsgLoginStart");
+                _logger.Verbose($"{effectiveEndPoint}: Awaiting MsgLoginStart");
                 var incPacket = await AwaitData(connection);
 
                 var msgLogin = new MsgLoginStart();
                 msgLogin.ReadFromBuffer(incPacket, _serializer);
 
-                var ip = connection.RemoteEndPoint.Address;
+                var ip = effectiveEndPoint.Address;
                 var isLocal = IPAddress.IsLoopback(ip) && _config.GetCVar(CVars.AuthAllowLocal);
                 var canAuth = msgLogin.CanAuth;
                 var needServerPublicKey = msgLogin.NeedServerPublicKey;
 
                 _logger.Verbose(
-                    $"{connection.RemoteEndPoint}: Received MsgLoginStart. " +
+                    $"{effectiveEndPoint}: Received MsgLoginStart. " +
                     $"canAuth: {canAuth}, needServerPublicKey: {needServerPublicKey}, username: {msgLogin.PreferredUserName}, encrypt: {msgLogin.Encrypt}");
 
                 _logger.Verbose(
-                    $"{connection.RemoteEndPoint}: Connection is specialized local? {isLocal} ");
+                    $"{effectiveEndPoint}: Connection is specialized local? {isLocal} ");
 
                 if (Auth == AuthMode.Required && !isLocal)
                 {
@@ -357,7 +367,7 @@ namespace Robust.Shared.Network
                 _logger.Verbose(
                     $"{connection.RemoteEndPoint}: Raising Connecting event");
 
-                var endPoint = connection.RemoteEndPoint;
+                var endPoint = effectiveEndPoint;
                 var connect = await OnConnecting(endPoint, userData, type);
                 if (connect.DenyReasonData is { } deny)
                 {

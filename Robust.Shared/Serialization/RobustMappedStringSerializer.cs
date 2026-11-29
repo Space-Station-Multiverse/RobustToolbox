@@ -126,7 +126,7 @@ namespace Robust.Shared.Serialization
         {
             _dict.LoadFromPackage(package, out var hashResult);
 
-            if (!hashResult.SequenceEqual(hash!))
+            if (!OperatingSystem.IsBrowser() && !hashResult.SequenceEqual(hash!))
             {
                 throw new InvalidOperationException("Hash mismatch when setting string package." +
                                                     $"\n{ConvertToBase64Url(hashResult)} vs. {ConvertToBase64Url(hash)}");
@@ -286,7 +286,7 @@ namespace Robust.Shared.Serialization
             var packageStream = new MemoryStream(msg.Package!, false);
             _dict.LoadFromPackage(packageStream, out var hash);
 
-            if (!hash.SequenceEqual(_serverHash!))
+            if (!OperatingSystem.IsBrowser() && !hash.SequenceEqual(_serverHash!))
             {
                 // TODO: retry sending MsgClientHandshake with NeedsStrings = false
                 throw new InvalidOperationException("Unable to verify strings package by hash." +

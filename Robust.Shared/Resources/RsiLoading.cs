@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using JetBrains.Annotations;
 using Robust.Shared.Graphics;
+using Robust.Shared.Log;
 using Robust.Shared.Maths;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
@@ -46,10 +47,28 @@ internal static class RsiLoading
 
     internal static RsiMetadata LoadRsiMetadata(Stream manifestFile)
     {
-        var manifestJson = JsonSerializer.Deserialize<RsiJsonMetadata>(manifestFile, SerializerOptions);
+        // Browser/WASM robustness: read the manifest fully into a string first (the engine mounts
+        // content from an in-memory zip whose stream position/ownership has been observed to cause
+        // truncated STJ reads on wasm), then deserialize from the string.
+        // leaveOpen=true: callers (e.g. Robust.Packaging AssetPassPackRsis) reuse / re-seek the stream
+        // after this call; a disposing StreamReader closed it -> ObjectDisposedException on desktop
+        // client connect.
+        using var reader = new StreamReader(manifestFile, EncodingHelpers.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+        var manifest = reader.ReadToEnd();
+        var manifestJson = JsonSerializer.Deserialize<RsiJsonMetadata>(manifest, SerializerOptions);
 
         if (manifestJson == null)
             throw new RSILoadException($"Manifest JSON failed to deserialize!");
+
+        // Diagnostic (browser/WASM): intermittently a manifest deserializes to a DTO with null States
+        // even though the input JSON contains a `states` array. Log what we actually read so this can
+        // be pinned; harmless on desktop.
+        if (manifestJson.States == null)
+        {
+            System.Console.WriteLine("[res] " +
+                $"RSI manifest read {manifest.Length} chars but deserialized with null States; " +
+                $"preview={manifest[..Math.Min(140, manifest.Length)].Replace('\n', ' ')}");
+        }
 
         return LoadRsiMetadataCore(manifestJson);
     }
@@ -57,12 +76,18 @@ internal static class RsiLoading
     private static RsiMetadata LoadRsiMetadataCore(RsiJsonMetadata manifestJson)
     {
         var size = manifestJson.Size;
-        var states = new StateMetadata[manifestJson.States.Length];
 
-        for (var stateI = 0; stateI < manifestJson.States.Length; stateI++)
+        // Null-tolerance for a deserialized-but-unpopulated manifest (see the browser note above):
+        // an absent/mid-flight `states` member becomes an empty set, never a null deref.
+        if (manifestJson.States is not { } statesArray || statesArray.Length == 0)
+            return new RsiMetadata(size, Array.Empty<StateMetadata>(), TextureLoadParameters.Default, manifestJson.MetaAtlas, manifestJson.Rsic);
+
+        var states = new StateMetadata[statesArray.Length];
+
+        for (var stateI = 0; stateI < statesArray.Length; stateI++)
         {
-            var stateObject = manifestJson.States[stateI];
-            var stateName = stateObject.Name;
+            var stateObject = statesArray[stateI];
+            var stateName = stateObject.Name ?? $"state-{stateI}";
             int dirValue;
 
             if (stateObject.Directions is { } dirVal)
@@ -264,13 +289,29 @@ internal static class RsiLoading
         JsonSerializer.Deserialize<RsiJsonMetadata>(warmupJson, SerializerOptions);
     }
 
-    internal sealed class RsiMetadata(Vector2i size, StateMetadata[] states, TextureLoadParameters loadParameters, bool metaAtlas, bool rsic)
+    // NOTE (browser/WASM): this is a normal class with an explicit constructor, not a C# 12
+    // primary-constructor class. The AOT (pre-IL) wasm compiler intermittently mis-links the
+    // compiler-generated backing fields of primary-constructor classes: an instance constructed with
+    // a valid `states` array would later read `States` as null (observed as an RSI failing to load
+    // with "RSI ... has no states (-1)" and an NRE in LoadPostTexture, on a different RSI every
+    // boot). An explicit constructor assigns the same fields through a normal ctor, avoiding that
+    // codegen path entirely.
+    internal sealed class RsiMetadata
     {
-        public readonly Vector2i Size = size;
-        public readonly StateMetadata[] States = states;
-        public readonly TextureLoadParameters LoadParameters = loadParameters;
-        public readonly bool MetaAtlas = metaAtlas;
-        public readonly bool Rsic = rsic;
+        public readonly Vector2i Size;
+        public readonly StateMetadata[] States;
+        public readonly TextureLoadParameters LoadParameters;
+        public readonly bool MetaAtlas;
+        public readonly bool Rsic;
+
+        public RsiMetadata(Vector2i size, StateMetadata[] states, TextureLoadParameters loadParameters, bool metaAtlas, bool rsic)
+        {
+            Size = size;
+            States = states;
+            LoadParameters = loadParameters;
+            MetaAtlas = metaAtlas;
+            Rsic = rsic;
+        }
     }
 
     internal sealed class StateMetadata
@@ -291,19 +332,35 @@ internal static class RsiLoading
     }
 
     // To be directly deserialized.
+    // NOTE (browser/WASM): these are plain classes with public setters + parameterless ctors, not
+    // positional records. System.Text.Json's parameterized-constructor binding for positional records
+    // (reflection over the canonical ctor) has been observed to intermittently produce null
+    // `States` on the mono-wasm runtime (a manifest with a valid `states` array deserialized to a
+    // DTO whose States member was null, bricking that RSI's load). Setter-based deserialization is
+    // the robust, trimming/AOT-friendly path.
     [UsedImplicitly]
-    private sealed record RsiJsonMetadata(
-        Vector2i Size,
-        StateJsonMetadata[] States,
-        RsiJsonLoad? Load,
-        bool MetaAtlas = true,
-        bool Rsic = true);
+    private sealed class RsiJsonMetadata
+    {
+        public Vector2i Size { get; set; }
+        public StateJsonMetadata[]? States { get; set; }
+        public RsiJsonLoad? Load { get; set; }
+        public bool MetaAtlas { get; set; } = true;
+        public bool Rsic { get; set; } = true;
+    }
 
     [UsedImplicitly]
-    private sealed record StateJsonMetadata(string Name, int? Directions, float[][]? Delays);
+    private sealed class StateJsonMetadata
+    {
+        public string? Name { get; set; }
+        public int? Directions { get; set; }
+        public float[][]? Delays { get; set; }
+    }
 
     [UsedImplicitly]
-    private sealed record RsiJsonLoad(bool Srgb = true);
+    private sealed class RsiJsonLoad
+    {
+        public bool Srgb { get; set; } = true;
+    }
 }
 
 [Serializable]

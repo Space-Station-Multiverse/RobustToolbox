@@ -942,6 +942,11 @@ namespace Robust.Shared.ContentPack
 
                 foreach (var diskLoadPath in _diskLoadPaths)
                 {
+                    // Assembly.Location (and thus this path) can be null/empty in single-file and
+                    // browser/WASM deployments; skip rather than letting Path.Combine throw.
+                    if (string.IsNullOrEmpty(diskLoadPath))
+                        continue;
+
                     var path = Path.Combine(diskLoadPath, dllName);
 
                     if (!FileHelper.TryOpenFileRead(path, out var fileStream))

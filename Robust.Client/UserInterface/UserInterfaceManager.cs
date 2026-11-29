@@ -141,7 +141,17 @@ namespace Robust.Client.UserInterface
 
             _inputManager.UIKeyBindStateChanged += OnUIKeyBindStateChanged;
             _inputManager.CheckUIIsFocused += OnIsUIFocused;
-            _initThemes();
+
+            // Robustness: without loaded content there is no UITheme prototype; don't crash the
+            // whole boot. Log and continue (themes become available when content loads).
+            try
+            {
+                _initThemes();
+            }
+            catch (Exception e)
+            {
+                _sawmillUI.Warning($"UI themes could not be initialized (no content loaded?): {e.Message}");
+            }
 
             _stylesheet = new DefaultStylesheet(_resourceCache, this).Stylesheet;
         }

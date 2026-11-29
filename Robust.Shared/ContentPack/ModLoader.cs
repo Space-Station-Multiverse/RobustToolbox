@@ -34,6 +34,23 @@ namespace Robust.Shared.ContentPack
         private bool _useLoadContext = true;
         private bool _sandboxingEnabled;
 
+        /// <summary>
+        /// When true, the content AssemblyLoadContext prefers dependency assemblies supplied by the
+        /// content pack (/Assemblies/*) over the app's own copies. Used by the browser (WASM) web
+        /// client, where content may legally ship its own copies of shared dependencies (e.g. a
+        /// patched Pidgin) and where cross-ALC generic resolution is unreliable.
+        /// </summary>
+        public bool PreferContentPackDependencies { get; set; }
+
+        /// <summary>
+        /// Content modules that are already loaded in the process (e.g. statically bundled into a
+        /// web/WASM app) keyed by assembly simple name. When <see cref="TryLoadModules"/> encounters a
+        /// module from the VFS/pack whose simple name is present here, it uses the preloaded assembly
+        /// directly instead of loading a second copy from bytes. This is how the browser build avoids
+        /// mono-wasm's dynamic-assembly resolution limitations. Empty on desktop (no behavior change).
+        /// </summary>
+        public Dictionary<string, Assembly> PreloadedModules { get; } = new();
+
         private readonly List<string> _engineModuleDirectories = new();
         private readonly List<ExtraModuleLoad> _extraModuleLoads = new();
 
@@ -151,6 +168,19 @@ namespace Robust.Shared.ContentPack
             {
                 var (path, memory, _) = item;
                 Sawmill.Debug($"Loading module: '{path}'");
+
+                // Preloaded modules (e.g. statically bundled content assemblies in a WASM app): use
+                // the already-loaded assembly instead of loading bytes from the pack. Their
+                // references resolve via the normal (static) runtime path.
+                var fileName = path.Filename;
+                if (fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    && PreloadedModules.TryGetValue(fileName[..^4], out var preloadedModule))
+                {
+                    Sawmill.Debug($"Using preloaded module assembly: {preloadedModule.FullName}");
+                    InitMod(preloadedModule);
+                    continue;
+                }
+
                 try
                 {
                     // If possible, load from disk path instead.
@@ -371,15 +401,22 @@ namespace Robust.Shared.ContentPack
                         //
                         // Now, to be clear, this is 100% an error in packaging. But it's also one that's really easy to make.
                         //
-                        try
+                        // When PreferContentPackDependencies is set, run the content-pack sideload FIRST so that
+                        // content resolves its own dependency copies within this ALC (avoids cross-ALC generic
+                        // resolution failures on Mono/WASM). Engine assemblies are not present in /Assemblies, so
+                        // they still resolve through the default ALC fallback below.
+                        if (!PreferContentPackDependencies)
                         {
-                            var defaultAssembly = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name.Name!));
-                            Sawmill.Verbose($"Found assembly through default ALC (early): {defaultAssembly}");
-                            return defaultAssembly;
-                        }
-                        catch
-                        {
-                             // Assume assembly not loadable from Robust's directory, proceed with loading from content.
+                            try
+                            {
+                                var defaultAssembly = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name.Name!));
+                                Sawmill.Verbose($"Found assembly through default ALC (early): {defaultAssembly}");
+                                return defaultAssembly;
+                            }
+                            catch
+                            {
+                                // Assume assembly not loadable from Robust's directory, proceed with loading from content.
+                            }
                         }
 
                         if (_res.TryContentFileRead($"/Assemblies/{name.Name}.dll", out var dll))
@@ -388,6 +425,20 @@ namespace Robust.Shared.ContentPack
                             _sideModules.Add(assembly);
                             Sawmill.Verbose($"Found assembly in NEW side module: {assembly}");
                             return assembly;
+                        }
+
+                        if (PreferContentPackDependencies)
+                        {
+                            try
+                            {
+                                var defaultAssembly = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name.Name!));
+                                Sawmill.Verbose($"Found assembly through default ALC: {defaultAssembly}");
+                                return defaultAssembly;
+                            }
+                            catch
+                            {
+                                // Assume assembly not loadable from Robust's directory.
+                            }
                         }
                     }
 

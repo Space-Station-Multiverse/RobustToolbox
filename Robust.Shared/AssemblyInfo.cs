@@ -18,6 +18,7 @@
 [assembly: InternalsVisibleTo("Robust.Shared.Testing")]
 [assembly: InternalsVisibleTo("Robust.Client.IntegrationTests")]
 [assembly: InternalsVisibleTo("Robust.Shared.IntegrationTests")]
+[assembly: InternalsVisibleTo("SSMV.WebClient")]
 
 #if NET5_0_OR_GREATER
 [module: SkipLocalsInit]

@@ -32,7 +32,7 @@ namespace Robust.Client.Graphics.Clyde
                 _entities = entities;
 
                 var white = _clyde.GetStockTexture(ClydeStockTexture.White);
-                _whiteClydeTexture = ExtractTexture(white, null, out var whiteBounds);
+                _whiteClydeTexture = ExtractTexture(white, null, out var whiteBounds)!;
                 _whiteUv = WorldTextureBoundsToUV(_whiteClydeTexture, whiteBounds);
                 DrawingHandleScreen = new DrawingHandleScreenImpl(white, this);
                 DrawingHandleWorld = new DrawingHandleWorldImpl(white, this);
@@ -74,7 +74,7 @@ namespace Robust.Client.Graphics.Clyde
                     return;
                 }
 
-                var clydeTexture = ExtractTexture(texture, in subRegion, out var csr);
+                var clydeTexture = ExtractTexture(texture, in subRegion, out var csr)!;
 
                 var (w, h) = clydeTexture.Size;
                 var sr = new Box2(csr.Left / w, (h - csr.Bottom) / h, csr.Right / w, (h - csr.Top) / h);
@@ -111,7 +111,7 @@ namespace Robust.Client.Graphics.Clyde
                     return;
                 }
 
-                var clydeTexture = ExtractTexture(texture, in subRegion, out var csr);
+                var clydeTexture = ExtractTexture(texture, in subRegion, out var csr)!;
 
                 var sr = WorldTextureBoundsToUV(clydeTexture, csr);
 
@@ -134,7 +134,7 @@ namespace Robust.Client.Graphics.Clyde
                     return;
                 }
 
-                var clydeTexture = ExtractTexture(texture, null, out var csr);
+                var clydeTexture = ExtractTexture(texture, null, out var csr)!;
                 var sr = WorldTextureBoundsToUV(clydeTexture, csr);
                 _clyde.DrawTextureBatch(clydeTexture.TextureId, rects, modulate, in sr);
             }
@@ -155,7 +155,7 @@ namespace Robust.Client.Graphics.Clyde
                     return;
                 }
 
-                var clydeTexture = ExtractTexture(texture, null, out var csr);
+                var clydeTexture = ExtractTexture(texture, null, out var csr)!;
                 var sr = WorldTextureBoundsToUV(clydeTexture, csr);
                 _clyde.DrawTextureBatchUnmodulated(clydeTexture.TextureId, rects, in sr);
             }
@@ -186,27 +186,43 @@ namespace Robust.Client.Graphics.Clyde
             /// <summary>
             /// Converts a subRegion (px) into texture coords (0-1) of a given texture (cells of the textureAtlas).
             /// </summary>
-            internal static ClydeTexture ExtractTexture(Texture texture, in UIBox2? subRegion, out UIBox2 sr)
+            internal static ClydeTexture? ExtractTexture(Texture texture, in UIBox2? subRegion, out UIBox2 sr)
             {
                 if (texture is AtlasTexture atlas)
                 {
-                    if (subRegion.HasValue)
+                    if (atlas.ClydeTexture is { } c)
                     {
-                        var offset = atlas.SubRegion.TopLeft;
-                        sr = new UIBox2(
-                            subRegion.Value.TopLeft + offset,
-                            subRegion.Value.BottomRight + offset);
-                    }
-                    else
-                    {
-                        sr = atlas.SubRegion;
+                        if (subRegion.HasValue)
+                        {
+                            var offset = atlas.SubRegion.TopLeft;
+                            sr = new UIBox2(
+                                subRegion.Value.TopLeft + offset,
+                                subRegion.Value.BottomRight + offset);
+                        }
+                        else
+                        {
+                            sr = atlas.SubRegion;
+                        }
+
+                        return c;
                     }
 
-                    return atlas.ClydeTexture!;
+                    // Renderers whose textures are not Clyde.ClydeTexture instances (the browser/WebGL
+                    // renderer) have no backing ClydeTexture on an AtlasTexture. Keep the region and
+                    // return null so callers can skip gracefully instead of NRE-ing.
+                    sr = subRegion ?? atlas.SubRegion;
+                    return null;
+                }
+
+                if (texture is not ClydeTexture c2)
+                {
+                    // Browser/WebGL renderer: arbitrary Texture that isn't a Clyde.ClydeTexture.
+                    sr = subRegion ?? new UIBox2(0, 0, texture.Width, texture.Height);
+                    return null;
                 }
 
                 sr = subRegion ?? new UIBox2(0, 0, texture.Width, texture.Height);
-                return (ClydeTexture) texture;
+                return c2;
             }
 
             public void RenderInRenderTarget(IRenderTarget target, Action a, Color? clearColor)

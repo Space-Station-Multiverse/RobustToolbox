@@ -967,9 +967,12 @@ namespace Robust.Shared.Network
             NetEncryption? encryption,
             LoginType loginType)
         {
-            _logger.Verbose($"{sender.RemoteEndPoint}: Initial handshake complete!");
+            var effectiveEndPoint = ProxyEndPointRegistry.TryGet(sender.RemoteEndPoint, out var real)
+                ? real
+                : sender.RemoteEndPoint;
+            _logger.Verbose($"{effectiveEndPoint}: Initial handshake complete!");
 
-            var channel = new NetChannel(this, sender, userData, loginType);
+            var channel = new NetChannel(this, sender, userData, loginType, effectiveEndPoint);
             _assignedUserIds.Add(userData.UserId, sender);
             _assignedUsernames.Add(userData.UserName, sender);
             _channels.Add(sender, channel);

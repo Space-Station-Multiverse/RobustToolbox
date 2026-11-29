@@ -144,7 +144,12 @@ namespace Robust.Shared.ContentPack
             var pathInfo = new DirectoryInfo(path);
             if (!pathInfo.Exists)
             {
-                throw new DirectoryNotFoundException("Specified directory does not exist: " + pathInfo.FullName);
+                // A content directory can be legitimately absent: e.g. on browser/WASM there is no
+                // on-disk content (it must be supplied another way, via a loader/package mount), or
+                // a deployment ships a package instead. Don't fail the whole startup for it.
+                _logManager.GetSawmill("res")
+                    .Warning("Content directory not found, skipping mount: {Path}", pathInfo.FullName);
+                return;
             }
 
             var loader = new DirLoader(pathInfo, _logManager.GetSawmill("res"), _config.GetCVar(CVars.ResCheckPathCasing));

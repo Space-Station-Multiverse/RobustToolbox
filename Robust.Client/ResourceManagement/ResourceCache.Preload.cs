@@ -39,13 +39,19 @@ namespace Robust.Client.ResourceManagement
         {
             var sawmill = _logManager.GetSawmill("res.preload");
 
-            PreloadRsis(sawmill);
+            // res.texturepreloadingenabled historically only gated the texture pass, but the RSI
+            // preload (which can cost many seconds on slow/software renderers such as the web client's
+            // SwiftShader, and attempts to atlas tens of GB of sprite data) always ran regardless.
+            // Honour the CVar for BOTH passes so a web client can opt out of the whole warm-up and
+            // load sprites on demand (RSIResource.Load handles lazy loading).  A single
+            // renderer-neutral knob is a genuine performance escape hatch for low-memory/low-CPU hosts.
             if (!_configurationManager.GetCVar(CVars.ResTexturePreloadingEnabled))
             {
-                sawmill.Debug($"Skipping texture preloading due to CVar value.");
+                sawmill.Debug("Skipping RSI + texture preloading due to res.texturepreloadingenabled=false.");
                 return;
             }
 
+            PreloadRsis(sawmill);
             PreloadTextures(sawmill);
         }
 
@@ -285,10 +291,17 @@ namespace Robust.Client.ResourceManagement
             #if FULL_RELEASE
             var maxSize = Math.Min(GL.GetInteger(GetPName.MaxTextureSize), _configurationManager.GetCVar(CVars.ResRSIAtlasSize));
             #else
-            // For tests
+            // Query GL only for the actual OpenGL renderer; headless and browser (WebGL) renderers
+            // must not touch the (never bound) native GL bindings.
             var maxSize = 12288;
-            if (_clyde is not ClydeHeadless)
+            if (_clyde is Clyde)
                 maxSize = Math.Min(GL.GetInteger(GetPName.MaxTextureSize), _configurationManager.GetCVar(CVars.ResRSIAtlasSize));
+            else if (OperatingSystem.IsBrowser())
+                // Browser WASM: a single 12k-high bundled atlas plus per-RSI upload buffers overflow
+                // the ~2 GiB wasm heap during preload. Cap the atlas small so every atlas buffer is
+                // tiny and freed promptly (each RSI is still its own small WebGL texture on our
+                // renderer; the bundling is only for batching, which we don't use).
+                maxSize = Math.Min(2048, _configurationManager.GetCVar(CVars.ResRSIAtlasSize));
             #endif
 
             // THIS IS NOT GUARANTEED TO HAVE ANY PARTICULARLY LOGICAL ORDERING.
@@ -357,7 +370,7 @@ namespace Robust.Client.ResourceManagement
                 // This also isn't in the normal FFDH algorithm (obviously) but its close enough.
                 if (currentHeight + insertHeight > maxSize)
                 {
-                    imageAtlases.Add(new Image<Rgba32>(maxSize, currentHeight));
+                    imageAtlases.Add(new Image<Rgba32>(maxSize, Math.Max(currentHeight, 1)));
                     finalPixels.Add(0);
                     currentHeight = 0;
                     currentAtlasIndex++;
@@ -380,7 +393,9 @@ namespace Robust.Client.ResourceManagement
             }
 
             // This allocation takes a long time.
-            imageAtlases.Add(new Image<Rgba32>(maxSize, currentHeight));
+            // (Guard the height: ImageSharp rejects an image with height 0, which happens when
+            // there are no RSI resources at all, e.g. headless/no-content setups.)
+            imageAtlases.Add(new Image<Rgba32>(maxSize, Math.Max(currentHeight, 1)));
             finalPixels.Add(0);
 
             // Put all textures on the atlases

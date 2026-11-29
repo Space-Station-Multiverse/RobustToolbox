@@ -39,6 +39,7 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         _netManager.RegisterNetMessage<MsgTransferAckInit>(RxTransferAckInit, NetMessageAccept.Server | NetMessageAccept.Handshake);
 
         _statusHost.AddHandler(HandleRequest);
+        ServerGameWebSocket.Register(_statusHost, Sawmill, _netManager);
 
         _netManager.Disconnect += NetManagerOnDisconnect;
     }

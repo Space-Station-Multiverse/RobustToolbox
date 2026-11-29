@@ -265,7 +265,11 @@ namespace Robust.Client
 
             if (_configurationManager.GetCVar(CVars.SysGCCollectStart))
             {
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                // LOH compaction is not supported on browser-WASM (PlatformNotSupportedException);
+                // it's an optimization, skip it there.
+                if (!OperatingSystem.IsBrowser())
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+
                 GC.Collect();
             }
 

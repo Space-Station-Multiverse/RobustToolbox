@@ -498,6 +498,14 @@ namespace Robust.Shared.Network
                 throw new ArgumentException("This method will not currently resolve other than IPv4 or IPv6 addresses");
             }
 
+            // On WASM there is no native DNS: System.Net.Dns throws PlatformNotSupportedException
+            // for any name lookup, and that is fatal here (an unhandled exception on the main-thread
+            // async pump terminates the whole runtime). The browser resolves the real host itself for
+            // the WebSocket/relay transport, so a nominal loopback address is all the shimmed sockets
+            // need — never touch System.Net.Dns on the browser.
+            if (OperatingSystem.IsBrowser())
+                return new[] {IPAddress.Loopback};
+
             try
             {
                 var entry = await Dns.GetHostEntryAsync(ipOrHost);
@@ -506,6 +514,11 @@ namespace Robust.Shared.Network
             catch (SocketException)
             {
                 return null;
+            }
+            catch (PlatformNotSupportedException)
+            {
+                // Belt-and-suspenders (e.g. a non-browser runtime where Dns is still unsupported).
+                return OperatingSystem.IsBrowser() ? new[] {IPAddress.Loopback} : null;
             }
         }
 

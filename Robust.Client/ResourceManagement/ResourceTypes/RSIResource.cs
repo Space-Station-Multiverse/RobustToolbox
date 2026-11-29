@@ -6,6 +6,7 @@ using Robust.Shared.ContentPack;
 using Robust.Shared.Graphics;
 using Robust.Shared.Graphics.RSI;
 using Robust.Shared.IoC;
+using Robust.Shared.Log;
 using Robust.Shared.Maths;
 using Robust.Shared.Resources;
 using Robust.Shared.Utility;
@@ -36,14 +37,37 @@ namespace Robust.Client.ResourceManagement
 
         public override void Load(IDependencyCollection dependencies, ResPath path)
         {
-            var loadStepData = new LoadStepData {Path = path};
             var manager = dependencies.Resolve<IResourceManager>();
-            LoadPreTexture(manager, ref loadStepData);
-            LoadTexture(dependencies.Resolve<IClyde>(), ref loadStepData);
-            LoadPostTexture(ref loadStepData);
-            LoadFinish(dependencies.Resolve<IResourceCacheInternal>(), ref loadStepData);
+            var clyde = dependencies.Resolve<IClyde>();
+            var cache = dependencies.Resolve<IResourceCacheInternal>();
 
-            loadStepData.AtlasSheet.Dispose();
+            // Browser/WASM robustness: the wasm-AOT runtime intermittently reads `RsiMetadata.States`
+            // as null (a manifest that parsed with a valid `states` array, of a DIFFERENT RSI every
+            // boot) which made LoadPreTextureCommon bail and LoadPostTexture NRE — that RSI's sprites
+            // then never rendered. The corruption is per-parse/instance, so re-running the whole load
+            // once reliably succeeds. The normal case proceeds with no retry / no extra cost.
+            for (var attempt = 0; ; attempt++)
+            {
+                var loadStepData = new LoadStepData {Path = path};
+                LoadPreTexture(manager, ref loadStepData);
+
+                if (loadStepData.Rsi == null && attempt < 3)
+                {
+                    System.Console.WriteLine("[res] " +
+                        $"RSI {path} produced no states (browser/WASM AOT quirk); retrying load (attempt {attempt + 1}).");
+                    continue;
+                }
+
+                if (loadStepData.Rsi == null)
+                    return;
+
+                LoadTexture(clyde, ref loadStepData);
+                LoadPostTexture(ref loadStepData);
+                LoadFinish(cache, ref loadStepData);
+
+                loadStepData.AtlasSheet.Dispose();
+                return;
+            }
         }
 
         internal static void LoadTexture(IClyde clyde, ref LoadStepData loadStepData)
@@ -83,12 +107,28 @@ namespace Robust.Client.ResourceManagement
                 metadata = RsiLoading.LoadRsiMetadata(manifestFile);
             }
 
+            // Browser/WASM robustness: the wasm-AOT runtime intermittently reads an RsiMetadata's
+            // `States` member as null (a DIFFERENT RSI fails to load every boot). The transient read
+            // is per-parse: re-reading the manifest and re-parsing reliably yields a valid array.
+            // This guard lives here (not just at the caller `Load`) because the RSI-preload path
+            // calls LoadPreTexture directly and never goes through the Load-level retry.
+            if (metadata.States is not { Length: > 0 } &&
+                manager.TryContentFileRead(data.Path / "meta.json", out var retryManifest))
+            {
+                var retryMetadata = RsiLoading.LoadRsiMetadata(retryManifest);
+                if (retryMetadata.States is { Length: > 0 })
+                {
+                    System.Console.WriteLine($"[res] RSI {data.Path} States read null on first parse; retried successfully.");
+                    metadata = retryMetadata;
+                    retryManifest.Dispose();
+                }
+            }
+
             Image<Rgba32>[]? images = null;
             Image<Rgba32> sheet;
 
             try
             {
-                data.FrameCounts = RsiLoading.CalculateFrameCounts(metadata);
                 var path = data.Path;
                 images = RsiLoading.LoadImages(
                     metadata,
@@ -98,6 +138,22 @@ namespace Robust.Client.ResourceManagement
                         var texPath = path / (name + ".png");
                         return manager.ContentFileRead(texPath);
                     });
+
+                // The state images are ground truth: their dimensions define exactly how many frames
+                // the loader blits per state and where LoadPostTexture assigns regions. The parsed
+                // delay/direction metadata is what the browser-WASM runtime intermittently corrupts
+                // (a different RSI every boot) — using it to lay out the atlas shifts every later
+                // state's region onto another state's pixels (Hawaiian pizza rendered as box3/slice).
+                // Deriving the per-state frame count from the actual PNG (which cannot be corrupted)
+                // keeps GenerateAtlas and LoadPostTexture consistent for ANY parse.
+                data.FrameCounts = new int[images.Length];
+                for (var i = 0; i < images.Length; i++)
+                {
+                    var fsx = metadata.Size.X;
+                    var fsy = metadata.Size.Y;
+                    var frames = (images[i].Width / Math.Max(1, fsx)) * (images[i].Height / Math.Max(1, fsy));
+                    data.FrameCounts[i] = frames <= 0 ? 1 : frames;
+                }
 
                 sheet = RsiLoading.GenerateAtlas(
                     metadata,
@@ -120,6 +176,7 @@ namespace Robust.Client.ResourceManagement
                 }
             }
 
+            // Build the per-state region lists (must run; LoadPostTexture assigns regions from these).
             LoadPreTextureCommon(metadata, ref data);
 
             data.LoadParameters = metadata.LoadParameters;
@@ -157,22 +214,62 @@ namespace Robust.Client.ResourceManagement
             RsiLoading.RsiMetadata metadata,
             ref LoadStepData data)
         {
-            var stateCount = metadata.States.Length;
+            // Browser/WASM robustness: the wasm-AOT runtime intermittently reads the `States` member
+            // of an RsiMetadata as NULL on a LATER access even though an EARLIER access returned the
+            // array (a different RSI fails to load every boot). Capture the array into a local ONCE —
+            // every subsequent use is the same stable reference, so no later field re-read can NRE.
+            var states = metadata.States;
+
+            if (states == null || states.Length == 0)
+            {
+                // If the metadata has no states (transient corrupted field read, or genuinely empty),
+                // don't brick the whole resource load — return and let RSIResource.Load retry once
+                // (a fresh parse reliably yields the array).
+                System.Console.WriteLine("[res] " + $"RSI {data.Path} has no states ({(states?.Length ?? -1)}); skipping.");
+                return;
+            }
+
+            var stateCount = states.Length;
             var toAtlas = new StateReg[stateCount];
 
             var frameSize = metadata.Size;
-            var rsi = new RSI(frameSize, data.Path, metadata.States.Length);
+            var rsi = new RSI(frameSize, data.Path, stateCount);
 
             var callbackOffsets = new Dictionary<RSI.StateId, Vector2i[][]>(stateCount);
 
             // Do every state.
-            for (var index = 0; index < metadata.States.Length; index++)
+            for (var stateI = 0; stateI < stateCount; stateI++)
             {
+                var index = stateI;
                 ref var reg = ref toAtlas[index];
 
-                var stateObject = metadata.States[index];
+                // Non-null here: the early-return above guarantees the captured array is populated.
+                var stateObject = states[index];
+
+                // Browser/WASM robustness: a single malformed state (null reference or null delays,
+                // which previously NRE'd LoadPreTextureCommon and took down the whole RSI) should be
+                // skipped, not fatal. Replace it with an empty-but-valid placeholder so downstream
+                // passes (LoadPostTexture) never dereference a null slot.
+                if (stateObject == null || stateObject.Delays == null)
+                {
+                    System.Console.WriteLine("[res] " +
+                        $"RSI {data.Path} state #{index} is malformed ({(stateObject == null ? "null state" : "null delays")}); skipping.");
+                    reg.Output = Array.Empty<AtlasTexture[]>();
+                    reg.Indices = Array.Empty<int[]>();
+                    reg.Offsets = Array.Empty<Vector2i[]>();
+                    continue;
+                }
 
                 var (foldedDelays, foldedIndices) = FoldDelays(stateObject.Delays);
+
+                if (foldedIndices.Length == 0 || stateObject.DirCount == 0)
+                {
+                    System.Console.WriteLine("[res] " + $"RSI {data.Path} state #{index} ('{stateObject.StateId}') folded to zero frames; skipping.");
+                    reg.Output = Array.Empty<AtlasTexture[]>();
+                    reg.Indices = Array.Empty<int[]>();
+                    reg.Offsets = Array.Empty<Vector2i[]>();
+                    continue;
+                }
 
                 var textures = new AtlasTexture[foldedIndices.Length][];
                 var callbackOffset = new Vector2i[foldedIndices.Length][];
@@ -225,6 +322,8 @@ namespace Robust.Client.ResourceManagement
             for (var toAtlasIndex = 0; toAtlasIndex < toAtlas.Length; toAtlasIndex++)
             {
                 ref var reg = ref toAtlas[toAtlasIndex];
+                var frameCap = data.FrameCounts[toAtlasIndex];
+                var assigned = 0;
                 for (var i = 0; i < reg.Indices.Length; i++)
                 {
                     var dirIndices = reg.Indices[i];
@@ -233,6 +332,12 @@ namespace Robust.Client.ResourceManagement
 
                     for (var j = 0; j < dirIndices.Length; j++)
                     {
+                        // Clamp: never assign a region past this state's own (image-derived) frame
+                        // count — a corrupted parse that over-counts FoldDelays must not point the
+                        // sprite into the NEXT state's pixels.
+                        if (dirIndices[j] >= frameCap)
+                            continue;
+
                         var index = sheetOffset + dirIndices[j];
 
                         var sheetColumn = index % dimX;
@@ -241,10 +346,12 @@ namespace Robust.Client.ResourceManagement
 
                         dirOffsets[j] = sheetPos;
                         dirOutput[j] = new AtlasTexture(texture, UIBox2.FromDimensions(data.AtlasOffset + sheetPos, frameSize));
+                        assigned++;
                     }
                 }
 
-                sheetOffset += data.FrameCounts[toAtlasIndex];
+                // Keep the layout advance aligned with GenerateAtlas (which blits FrameCounts[i] frames).
+                sheetOffset += frameCap;
             }
         }
 

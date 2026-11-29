@@ -3,6 +3,7 @@ using Robust.Client.UserInterface.Themes;
 using Robust.Shared;
 using Robust.Shared.Log;
 using Robust.Shared.Prototypes;
+using System.Linq;
 
 namespace Robust.Client.UserInterface;
 
@@ -39,6 +40,17 @@ internal partial class UserInterfaceManager
         foreach (var proto in _protoManager.EnumeratePrototypes<UITheme>())
         {
             _themes.Add(proto.ID, proto);
+        }
+
+        if (CurrentTheme == null)
+        {
+            // Themes were unavailable at init; if they're available now, adopt them.
+            if (!_protoManager.TryIndex<UITheme>(UITheme.DefaultName, out var def))
+                def = _themes.Values.FirstOrDefault();
+            if (def != null)
+                CurrentTheme = DefaultTheme = def;
+            else
+                return;
         }
 
         SetThemeOrPrevious(CurrentTheme.ID);

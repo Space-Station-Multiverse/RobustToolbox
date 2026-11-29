@@ -121,7 +121,7 @@ public sealed partial class NetManager
         {
             // Logging stack trace here won't be useful as it'll likely be thread pooled on production scenarios.
             item.Owner._logger.Warning(
-                $"Failed to send message {item.RobustMessage} to {channel} via Lidgren: {result}");
+                $"Failed to send message {item.RobustMessage} to {channel} via Lidgren: {result} (connStatus={channel.Connection.Status}, channels={item.Owner.ChannelCount})");
         }
     }
 

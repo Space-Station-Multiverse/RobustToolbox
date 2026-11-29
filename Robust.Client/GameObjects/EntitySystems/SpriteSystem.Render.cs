@@ -210,6 +210,13 @@ public sealed partial class SpriteSystem
 
         var clydeTexture = Clyde.RenderHandle.ExtractTexture(texture, null, out var csr);
 
+        // Browser/WebGL renderer: its textures are not Clyde.ClydeTexture instances, so ExtractTexture
+        // returns null there (an AtlasTexture has no backer). Previously the `as`/casts NRE'd in
+        // WorldTextureBoundsToUV (Arg_NullReferenceException) for every shader-parameter layer; the web
+        // renderer's shaders are no-ops, so skipping these parameters is safe.
+        if (clydeTexture == null)
+            return;
+
         if (@params.ParameterTexture is { } paramTexture)
             shader.SetParameter(paramTexture, clydeTexture);
 

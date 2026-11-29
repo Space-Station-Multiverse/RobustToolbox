@@ -14,6 +14,7 @@ namespace Robust.Shared.Network
         {
             private readonly NetManager _manager;
             private readonly NetConnection _connection;
+            private readonly IPEndPoint _remoteEndPoint;
 
             /// <inheritdoc />
             [ViewVariables]
@@ -37,7 +38,7 @@ namespace Robust.Shared.Network
             public bool IsConnected => _connection.Status == NetConnectionStatus.Connected;
 
             /// <inheritdoc />
-            public IPEndPoint RemoteEndPoint => _connection.RemoteEndPoint;
+            public IPEndPoint RemoteEndPoint => _remoteEndPoint;
 
             /// <summary>
             ///     Exposes the lidgren connection.
@@ -63,10 +64,11 @@ namespace Robust.Shared.Network
             /// <param name="manager">The server this channel belongs to.</param>
             /// <param name="connection">The raw NetConnection to the remote peer.</param>
             internal NetChannel(NetManager manager, NetConnection connection, NetUserData userData,
-                LoginType loginType)
+                LoginType loginType, IPEndPoint? remoteEndPoint = null)
             {
                 _manager = manager;
                 _connection = connection;
+                _remoteEndPoint = remoteEndPoint ?? connection.RemoteEndPoint;
                 AuthType = loginType;
                 UserData = userData;
             }

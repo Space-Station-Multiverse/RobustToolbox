@@ -120,6 +120,7 @@ namespace Robust.Client.GameStates
 
         public int PredictTickBias { get; private set; }
         public float PredictLagBias { get; private set; }
+        public int PredictMaxLagTicks { get; private set; }
 
         public int StateBufferMergeThreshold { get; private set; }
 
@@ -165,6 +166,7 @@ namespace Robust.Client.GameStates
             _config.OnValueChanged(CVars.NetPredict, b => IsPredictionEnabled = b, true);
             _config.OnValueChanged(CVars.NetPredictTickBias, i => PredictTickBias = i, true);
             _config.OnValueChanged(CVars.NetPredictLagBias, i => PredictLagBias = i, true);
+            _config.OnValueChanged(CVars.NetPredictMaxLagTicks, i => PredictMaxLagTicks = i, true);
             _config.OnValueChanged(CVars.NetStateBufMergeThreshold, i => StateBufferMergeThreshold = i, true);
             _config.OnValueChanged(CVars.NetPVSEntityExitBudget, i => _pvsDetachBudget = i, true);
             _config.OnValueChanged(CVars.NetMaxBufferSize, i => _processor.MaxBufferSize = i, true);
@@ -175,6 +177,7 @@ namespace Robust.Client.GameStates
             IsPredictionEnabled = _config.GetCVar(CVars.NetPredict);
             PredictTickBias = _config.GetCVar(CVars.NetPredictTickBias);
             PredictLagBias = _config.GetCVar(CVars.NetPredictLagBias);
+            PredictMaxLagTicks = _config.GetCVar(CVars.NetPredictMaxLagTicks);
 
             _conHost.RegisterCommand("resetent", Loc.GetString("cmd-reset-ent-desc"), Loc.GetString("cmd-reset-ent-help"), ResetEntCommand);
             _conHost.RegisterCommand("resetallents", Loc.GetString("cmd-reset-all-ents-desc"), Loc.GetString("cmd-reset-all-ents-help"), ResetAllEnts);
@@ -519,6 +522,8 @@ namespace Robust.Client.GameStates
 
             var ping = (_network.ServerChannel?.Ping ?? 0) / 1000f + PredictLagBias; // seconds.
             var lagTickCount = Math.Ceiling(_timing.TickRate * ping / _timing.TimeScale);
+            if (PredictMaxLagTicks < lagTickCount)
+                lagTickCount = PredictMaxLagTicks;
             var predictionTarget = _timing.LastProcessedTick + (uint)(_processor.TargetBufferSize + lagTickCount + PredictTickBias);
 
             if (IsPredictionEnabled)

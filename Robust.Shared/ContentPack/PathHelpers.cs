@@ -22,7 +22,10 @@ namespace Robust.Shared.ContentPack
             {
                 // See https://docs.microsoft.com/en-us/dotnet/api/system.reflection.assembly.location?view=net-5.0#remarks
                 // This doesn't apply to us really because we don't do that kind of publishing, but whatever.
-                throw new InvalidOperationException("Cannot find path of executable.");
+                // Assembly.Location is empty in single-file and browser/WASM deployments, where there
+                // is no on-disk assembly to point at. Fall back to the .NET base directory instead of
+                // failing outright (on WASM this is "/" and simply results in no disk mounts being found).
+                return Path.GetFullPath(AppContext.BaseDirectory);
             }
             return Path.GetDirectoryName(location)!;
         }

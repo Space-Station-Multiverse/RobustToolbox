@@ -16,6 +16,8 @@ internal sealed partial class BasicHWId : IHWId
 
     public byte[] GetLegacy()
     {
+        if (OperatingSystem.IsBrowser())
+            return GetBrowserHWid();
         if (OperatingSystem.IsWindows())
             return GetWindowsHWid("Hwid");
         else
@@ -28,12 +30,23 @@ internal sealed partial class BasicHWId : IHWId
     {
         byte[] raw;
 
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsBrowser())
+            raw = GetBrowserHWid();
+        else if (OperatingSystem.IsWindows())
             raw = GetWindowsHWid("Hwid2");
         else
             raw = GetFileHWid(false);
 
         return [0, .. raw];
+    }
+
+    /// <summary>Browser WASM has no persistent user-data directory for a .hwid file; for now, testing with
+	/// a per-session id (the server only needs the 33-byte payload to be consistent per login).</summary>
+    private static byte[] GetBrowserHWid()
+    {
+        var id = new byte[LengthHwid];
+        RandomNumberGenerator.Fill(id);
+        return id;
     }
 
     private static byte[] GetWindowsHWid(string keyName)

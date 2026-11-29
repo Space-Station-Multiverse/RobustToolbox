@@ -68,6 +68,14 @@ namespace Robust.Shared
             CVarDef.Create("net.send_connection_rejection_reasons", true, CVar.ARCHIVE);
 
         /// <summary>
+        /// Trust an <c>X-Real-IP</c> header sent by a reverse proxy (nginx) when accepting the
+        /// browser WebSocket game transport. Disabled by default: the socket's remote address is
+        /// used unless the server is explicitly deployed behind a trusted proxy.
+        /// </summary>
+        public static readonly CVarDef<bool> NetTrustXRealIp =
+            CVarDef.Create("net.trust_x_real_ip", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// How many seconds until connection count decays for <c>net.max_rapid_connections</c>.
         /// </summary>
         public static readonly CVarDef<double> NetRapidConnectionWindow =
@@ -237,6 +245,17 @@ namespace Robust.Shared
                 "net.predict_lag_bias",
                 OperatingSystem.IsWindows() ? 0.016f : 0,
                 CVar.CLIENTONLY | CVar.ARCHIVE);
+
+        /// <summary>
+        /// Upper bound on the ping-derived prediction run-ahead, in ticks. The prediction target is
+        /// normally extended by <c>ceil(TickRate * ping)</c> ticks to hide latency; on transports whose
+        /// measured RTT is unreliable (e.g. the browser WebSocket game relay reports ~400-700ms over a
+        /// ~0ms loopback link) that inflates the run-ahead so far that the client snaps back to the
+        /// authoritative state every tick ("prediction jitter"). Capping keeps prediction enabled while
+        /// bounding the overrun. Default 1000 = effectively unlimited (desktop unchanged).
+        /// </summary>
+        public static readonly CVarDef<int> NetPredictMaxLagTicks = CVarDef.Create(
+                "net.predict_max_lag_ticks", 1000, CVar.CLIENTONLY | CVar.ARCHIVE);
 
         public static readonly CVarDef<int> NetStateBufMergeThreshold =
             CVarDef.Create("net.state_buf_merge_threshold", 5, CVar.CLIENTONLY | CVar.ARCHIVE);

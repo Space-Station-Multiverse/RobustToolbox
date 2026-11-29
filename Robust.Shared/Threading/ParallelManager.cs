@@ -145,6 +145,15 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
     /// <inheritdoc/>
     public WaitHandle Process(IRobustJob job)
     {
+        // Single-effective-worker runtimes (e.g. browser Wasm): queueing to the pool and waiting on
+        // the event can deadlock wasm's cooperative scheduler (the main thread blocks waiting on a
+        // pool worker that needs the main thread). Run inline and return an already-set handle.
+        if (ParallelProcessCount <= 1)
+        {
+            job.Execute();
+            return DummyResetEvent.WaitHandle;
+        }
+
         var subJob = GetJob(job);
         // From what I can tell preferLocal is more of a !forceGlobal flag.
         // Also UnsafeQueue should be fine as long as we don't use async locals.
@@ -177,6 +186,14 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
 
     public void ProcessNow(IParallelRangeRobustJob job, int amount)
     {
+        // See note in Process(IRobustJob): on single-worker runtimes run inline instead of
+        // queueing to the pool and blocking the caller on a completion event.
+        if (ParallelProcessCount <= 1)
+        {
+            ProcessSerialNow(job, amount);
+            return;
+        }
+
         var batches = amount / (float) job.BatchSize;
 
         // Below the threshold so just do it now.
@@ -201,6 +218,13 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
 
     public WaitHandle Process(IParallelRangeRobustJob job, int amount)
     {
+        // See note in Process(IRobustJob): run inline on single-worker runtimes.
+        if (ParallelProcessCount <= 1)
+        {
+            ProcessSerialNow(job, amount);
+            return DummyResetEvent.WaitHandle;
+        }
+
         var tracker = InternalProcess(job, amount);
         return tracker.Event.WaitHandle;
     }

@@ -1,4 +1,5 @@
-﻿using System.Net.Http;
+﻿using System;
+using System.Net.Http;
 using Robust.Shared.Utility;
 
 namespace Robust.Shared.Network;
@@ -32,7 +33,14 @@ internal sealed class HttpClientHolder : IHttpClientHolder
 
     public HttpClientHolder()
     {
-        Client = new HttpClient(HappyEyeballsHttp.CreateHttpHandler());
+        // On browser (WASM) the SocketsHttpHandler + happy-eyeballs connect callback is not
+        // supported; the web runtime's own HttpClientHandler (fetch-backed) must be used instead.
+        // This keeps the native/desktop clients on the full happy-eyeballs path unchanged.
+        HttpMessageHandler handler = OperatingSystem.IsBrowser()
+            ? new HttpClientHandler()
+            : HappyEyeballsHttp.CreateHttpHandler();
+
+        Client = new HttpClient(handler);
         HttpClientUserAgent.AddUserAgent(Client);
     }
 }
