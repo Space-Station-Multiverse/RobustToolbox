@@ -1,6 +1,6 @@
-# Multiverse Engine
+# Multiverse Engine (*Experimental*)
 
-Multiverse fork of Robust Toolbox.
+This is the experimental branch of Space Station Multiverse.  
 
 ## Resources specific to this fork
 
