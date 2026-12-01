@@ -33,6 +33,8 @@ END TEMPLATE-->
 
 ## Master
 
+* Ports in upstream's fixes for toolshed security issue (Nov 30, 2026)
+
 ### Breaking changes
 
 *None yet*
