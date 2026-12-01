@@ -33,8 +33,6 @@ END TEMPLATE-->
 
 ## Master
 
-* Ports in upstream's fixes for toolshed security issue (Nov 30, 2026)
-
 ### Breaking changes
 
 *None yet*
@@ -54,6 +52,11 @@ END TEMPLATE-->
 ### Internal
 
 *None yet*
+
+
+## mv-August2025-1.0.9
+
+* Ports in upstream's fixes for toolshed security issue (Nov 30, 2026)
 
 
 ## mv-August2025-1.0.8
