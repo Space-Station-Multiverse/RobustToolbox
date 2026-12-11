@@ -248,11 +248,12 @@ namespace Robust.Shared
 
         /// <summary>
         /// Upper bound on the ping-derived prediction run-ahead, in ticks. The prediction target is
-        /// normally extended by <c>ceil(TickRate * ping)</c> ticks to hide latency; on transports whose
-        /// measured RTT is unreliable (e.g. the browser WebSocket game relay reports ~400-700ms over a
-        /// ~0ms loopback link) that inflates the run-ahead so far that the client snaps back to the
-        /// authoritative state every tick ("prediction jitter"). Capping keeps prediction enabled while
-        /// bounding the overrun. Default 1000 = effectively unlimited (desktop unchanged).
+        /// normally extended by <c>ceil(TickRate * ping)</c> ticks to hide latency. This cap exists in
+        /// case a transport's measured RTT is ever unreliable/inflated (e.g. the SSMV web client used
+        /// to measure ~400-700ms over a ~0ms loopback link because its game datagrams were coupled to
+        /// the render frame cadence; that coupling is fixed at the source, so the cap should not be
+        /// needed there anymore). Default 1000 = effectively unlimited
+        /// (desktop unchanged).
         /// </summary>
         public static readonly CVarDef<int> NetPredictMaxLagTicks = CVarDef.Create(
                 "net.predict_max_lag_ticks", 1000, CVar.CLIENTONLY | CVar.ARCHIVE);
