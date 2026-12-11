@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Prometheus;
@@ -158,6 +159,27 @@ namespace Robust.Shared.GameObjects
                 systems = _extraLoadedTypes;
             }
 
+            // Browser/WASM resilience: a single entity system whose type cannot be constructed must not
+            // take down the whole graph — one broken system (e.g. a mono-wasm AOT vtable failure on a
+            // DEBUG-only type like Robust.Client.Debugging.DebugRayDrawingSystem) used to throw out of
+            // BuildGraph below and leave every OTHER discovered system registered-but-uncreated, so the
+            // first GetEntitySystem<T>() threw "before the object graph for it has been populated" and
+            // the client never ticked. Pre-flight each type (same single-ctor + ctor-param rules as the
+            // IoC factory) and skip the ones that cannot construct. Gated to the browser so the desktop
+            // does not double-construct all systems at startup; on the desktop nothing fails anyway.
+            if (OperatingSystem.IsBrowser())
+            {
+                var constructibleSystems = new List<Type>();
+                foreach (var type in systems)
+                {
+                    if (CanConstructEntitySystem(type))
+                        constructibleSystems.Add(type);
+                    else
+                        _sawmill.Error("Entity system {0} could not be constructed and will be skipped.", type);
+                }
+                systems = constructibleSystems;
+            }
+
             foreach (var type in systems)
             {
                 _sawmill.Debug("Initializing entity system {0}", type);
@@ -206,11 +228,20 @@ namespace Robust.Shared.GameObjects
 
             foreach (var systemType in _systemTypes)
             {
-                var system = (IEntitySystem)SystemDependencyCollection.ResolveType(systemType);
-                system.Initialize();
-                if (system is EntitySystem entitySystem)
-                    entitySystem.AutoSubscriptions();
-                SystemLoaded?.Invoke(this, new SystemChangedArgs(system));
+                // A single system whose construction or Initialize() throws must not abort the whole
+                // graph (same resilience goal as the constructibility pre-flight above).
+                try
+                {
+                    var system = (IEntitySystem)SystemDependencyCollection.ResolveType(systemType);
+                    system.Initialize();
+                    if (system is EntitySystem entitySystem)
+                        entitySystem.AutoSubscriptions();
+                    SystemLoaded?.Invoke(this, new SystemChangedArgs(system));
+                }
+                catch (Exception e)
+                {
+                    _sawmill.Error("Entity system {0} failed to initialize and will be skipped: {1}", systemType, e);
+                }
             }
 
             // Create update order for entity systems.
@@ -408,13 +439,51 @@ namespace Robust.Shared.GameObjects
             return SystemDependencyCollection.ResolveType(sysType);
         }
 
+        /// <summary>
+        /// Mirrors the IoC factory's rules (exactly one constructor; ctor parameters resolved from the
+        /// parent dependency graph) and actually invokes it, so a type whose instantiation would throw
+        /// — e.g. a mono-wasm AOT "VTable setup ... failed" on a DEBUG-only system — is detected and
+        /// can be skipped instead of aborting entity-system initialization.
+        /// </summary>
+        private bool CanConstructEntitySystem(Type type)
+        {
+            try
+            {
+                var ctors = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (ctors.Length != 1)
+                    return false;
+
+                var ctor = ctors[0];
+                var parameters = ctor.GetParameters();
+                if (parameters.Length == 0)
+                {
+                    ctor.Invoke(null);
+                    return true;
+                }
+
+                var args = new object[parameters.Length];
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    if (!_dependencyCollection.TryResolveType(parameters[i].ParameterType, out var instance))
+                        return false;
+                    args[i] = instance;
+                }
+
+                ctor.Invoke(args);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool NeedsUpdate(Type type)
         {
             if (!typeof(EntitySystem).IsAssignableFrom(type))
             {
                 return true;
             }
-
             var mUpdate = type.GetMethod(nameof(EntitySystem.Update), new[] {typeof(float)});
 
             DebugTools.AssertNotNull(mUpdate);
