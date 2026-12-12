@@ -34,6 +34,7 @@ internal static class ServerGameWebSocket
     private static ISawmill _sawmill = default!;
     private static int _gamePort = 1212;
     private static bool _trustXRealIp;
+    private static INetManager? _netManager;
 
     /// <summary>Raised when a game client connects (transport integration point).</summary>
     public static event Action? ClientConnected;
@@ -49,6 +50,7 @@ internal static class ServerGameWebSocket
     public static void Register(IStatusHost statusHost, ISawmill sawmill, INetManager? netManager = null)
     {
         _sawmill = sawmill;
+        _netManager = netManager;
         try
         {
             var cfg = IoCManager.Resolve<IConfigurationManager>();
@@ -163,24 +165,61 @@ internal static class ServerGameWebSocket
         {
             _sawmill.Debug($"game WS ended: {e.Message}");
         }
-        finally
-        {
-            cts.Cancel();
-            try
+            finally
             {
-                await relayToWs;
-            }
-            catch
-            {
-                // ignore
-            }
+                cts.Cancel();
+                try
+                {
+                    await relayToWs;
+                }
+                catch
+                {
+                    // ignore
+                }
 
-            ProxyEndPointRegistry.Remove(relayEndPoint);
-            ClientDisconnected?.Invoke();
-            socket.Dispose();
-        }
+                ProxyEndPointRegistry.Remove(relayEndPoint);
+                // Actively drop the game connection for this browser: the browser is gone (or its
+                // WebSocket is gone), so leaving the NetChannel open just keeps a ghost player
+                // "InGame" until Lidgren's (hopefully sane) net timeout. Find the channel that
+                // belongs to this relay's client and disconnect it.
+                DisconnectClientChannel(clientEndPoint);
+                ClientDisconnected?.Invoke();
+                socket.Dispose();
+            }
 
         return true;
+    }
+
+    private static void DisconnectClientChannel(IPEndPoint clientEndPoint)
+    {
+        if (_netManager is not IServerNetManager serverNet)
+            return;
+
+        try
+        {
+            // Snapshot the channel list. The relay runs on a status-host pool thread while the game
+            // server mutates its channel table on the main thread, so guard against a concurrent
+            // modification; a miss is fine because Lidgren's net timeout is the backstop.
+            var match = default(INetChannel);
+            foreach (var channel in serverNet.Channels)
+            {
+                if (Equals(channel.RemoteEndPoint, clientEndPoint))
+                {
+                    match = channel;
+                    break;
+                }
+            }
+
+            if (match != null)
+            {
+                _sawmill.Debug($"Game WebSocket client {clientEndPoint} closed; disconnecting its game channel {match}.");
+                serverNet.DisconnectChannel(match, "WebSocket closed");
+            }
+        }
+        catch (Exception e)
+        {
+            _sawmill.Debug($"Failed to disconnect game channel for closed WebSocket client {clientEndPoint}: {e.Message}");
+        }
     }
 
     private static IPEndPoint GetClientEndPoint(IStatusHandlerContext context)
