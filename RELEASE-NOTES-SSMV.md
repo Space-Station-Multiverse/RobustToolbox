@@ -33,10 +33,6 @@ END TEMPLATE-->
 
 ## Master
 
-### Security
-
-* Ports in upstream's fixes for denial of service bugs GHSA-m25p-v44q-gjqq & GHSA-p2x8-62mc-hwr6.  Some content-side changes are needed as bounds checking must be performed and they moved the location of NetSerializer, see their github security advisories for details.
-
 ### Breaking changes
 
 *None yet*
@@ -57,6 +53,27 @@ END TEMPLATE-->
 
 *None yet*
 
+
+## mv-October2026-1.0.10
+
+* Upstream security fix for Lidgren ack packet numbering (GHSA-gm8w-55rc-xq58)
+
+
+## mv-October2026-1.0.9
+
+* Ports in upstream's fixes for toolshed security issue (Nov 30, 2026)
+
+
+## mv-October2026-1.0.8
+
+### Security
+
+* Ports in upstream's fixes for denial of service bug GHSA-x84h-phgm-gq38
+
+
+## mv-October2026-1.0.7
+
+* Ports in upstream's fixes for denial of service bugs GHSA-m25p-v44q-gjqq & GHSA-p2x8-62mc-hwr6.  Some content-side changes are needed as bounds checking must be performed and they moved the location of NetSerializer, see their github security advisories for details.
 
 ## mv-October2026-1.0.6
 

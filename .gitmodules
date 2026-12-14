@@ -10,3 +10,6 @@
 [submodule "cefglue"]
 	path = cefglue
 	url = https://github.com/space-wizards/cefglue.git
+[submodule "NetSerializer"]
+	path = NetSerializer
+	url = https://github.com/space-wizards/SpaceWizards.NetSerializer
