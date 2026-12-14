@@ -59,6 +59,55 @@ END TEMPLATE-->
 * NetSerializer is now versioned and published independently (`SpaceWizards.NetSerializer` 1.0.0 on NuGet, from `space-wizards/SpaceWizards.NetSerializer`), and is restored through `Directory.Packages.props`.
 
 
+## 289.0.9
+
+### Bugfixes
+
+* Fixed a partial prototype exception message mentioning the wrong tag to use to combine data at a specific index on a sequence. The correct one is !CombineIndex:0 for example.
+* Fixed components with delta states causing a serializer error if they contain an automatically networked field of an abstract type. This fixes usages of SoundSpecifier, for example.
+* Fixed an exception caused by inheriting an entity that has had a component removed by a partial prototype without removing the component data.
+
+
+## 289.0.8
+
+### Bugfixes
+
+* Fixed a partial prototype exception message mentioning the wrong tag to use to combine data at a specific index on a sequence. The correct one is !CombineIndex:0 for example.
+* Fixed components with delta states causing a serializer error if they contain an automatically networked field of an abstract type. This fixes usages of SoundSpecifier, for example.
+* Fixed an exception caused by inheriting an entity that has had a component removed by a partial prototype without removing the component data.
+
+
+## 289.0.7
+
+### Bugfixes
+
+* Fixed a partial prototype exception message mentioning the wrong tag to use to combine data at a specific index on a sequence. The correct one is !CombineIndex:0 for example.
+* Fixed components with delta states causing a serializer error if they contain an automatically networked field of an abstract type. This fixes usages of SoundSpecifier, for example.
+* Fixed an exception caused by inheriting an entity that has had a component removed by a partial prototype without removing the component data.
+
+
+## 289.0.6
+
+### Bugfixes
+
+* Fixed a partial prototype exception message mentioning the wrong tag to use to combine data at a specific index on a sequence. The correct one is !CombineIndex:0 for example.
+* Fixed components with delta states causing a serializer error if they contain an automatically networked field of an abstract type. This fixes usages of SoundSpecifier, for example.
+* Fixed an exception caused by inheriting an entity that has had a component removed by a partial prototype without removing the component data.
+
+
+## 289.0.5
+
+### Breaking changes
+
+* ImageSharp's dynamic/automatic decoder detection code (used in Image.Load()) no longer includes TIFF (due to security vulnerabilities)
+
+### Bugfixes
+
+* Fixed a partial prototype exception message mentioning the wrong tag to use to combine data at a specific index on a sequence. The correct one is !CombineIndex:0 for example.
+* Fixed components with delta states causing a serializer error if they contain an automatically networked field of an abstract type. This fixes usages of SoundSpecifier, for example.
+* Fixed an exception caused by inheriting an entity that has had a component removed by a partial prototype without removing the component data.
+
+
 ## 289.0.2
 
 
