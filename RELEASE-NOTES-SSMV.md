@@ -33,6 +33,8 @@ END TEMPLATE-->
 
 ## Master
 
+* Upstream security fix for Lidgren ack packet numbering (GHSA-gm8w-55rc-xq58)
+
 ### Breaking changes
 
 *None yet*
