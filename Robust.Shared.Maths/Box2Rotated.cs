@@ -99,7 +99,7 @@ namespace Robust.Shared.Maths
         {
             GetVertices(out var x, out var y);
             var aabb = SimdHelpers.GetAABB(x, y);
-            return Unsafe.As<Vector128<float>, Box2>(ref aabb);
+            return new Box2(aabb.GetElement(0), aabb.GetElement(1), aabb.GetElement(2), aabb.GetElement(3)); // SSMV (needed for webclient)
         }
 
         /// <summary>

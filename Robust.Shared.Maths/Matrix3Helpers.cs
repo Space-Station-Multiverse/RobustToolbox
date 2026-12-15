@@ -36,7 +36,11 @@ public static class Matrix3Helpers
     {
         refFromBox.TransformBox(box, out var x, out var y);
         var aabb = SimdHelpers.GetAABB(x, y);
-        return Unsafe.As<Vector128<float>, Box2>(ref aabb);
+        // SSMV:  Return a value rather than a reinterpreted reference to the SIMD local. The browser
+        // runtime can alias that temporary when this method is inlined into a tree query.
+		// (This change is needed for correct webclient clicks.  Does not seem needed for
+		// desktop to click correctly.)
+        return new Box2(aabb.GetElement(0), aabb.GetElement(1), aabb.GetElement(2), aabb.GetElement(3));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -60,7 +64,7 @@ public static class Matrix3Helpers
     {
         TransformBox(refFromBox, box, out var x, out var y);
         var aabb = SimdHelpers.GetAABB(x, y);
-        return Unsafe.As<Vector128<float>, Box2>(ref aabb);
+        return new Box2(aabb.GetElement(0), aabb.GetElement(1), aabb.GetElement(2), aabb.GetElement(3)); // SSMV WebClient
     }
 
     /// <summary>
