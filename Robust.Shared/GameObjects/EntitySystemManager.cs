@@ -228,8 +228,10 @@ namespace Robust.Shared.GameObjects
 
             foreach (var systemType in _systemTypes)
             {
-                // A single system whose construction or Initialize() throws must not abort the whole
-                // graph (same resilience goal as the constructibility pre-flight above).
+                // Browser/WASM resilience: a single system whose construction or Initialize() throws
+                // must not abort the whole graph (same resilience goal as the constructibility
+                // pre-flight above). Gated to the browser so the desktop keeps the exception
+                // propagation contract (e.g. tests asserting that initialization failures throw).
                 try
                 {
                     var system = (IEntitySystem)SystemDependencyCollection.ResolveType(systemType);
@@ -238,7 +240,7 @@ namespace Robust.Shared.GameObjects
                         entitySystem.AutoSubscriptions();
                     SystemLoaded?.Invoke(this, new SystemChangedArgs(system));
                 }
-                catch (Exception e)
+                catch (Exception e) when (OperatingSystem.IsBrowser())
                 {
                     _sawmill.Error("Entity system {0} failed to initialize and will be skipped: {1}", systemType, e);
                 }
