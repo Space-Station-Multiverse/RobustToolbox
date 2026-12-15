@@ -605,6 +605,8 @@ namespace Robust.Shared.Prototypes
 
             // On the game thread: process AfterDeserialization hooks from the channel.
             var channelReader = hooksChannel.Reader;
+            var hookSw = RStopwatch.StartNew();
+            long hookCount = 0;
 #pragma warning disable RA0004
             while (channelReader.WaitToReadAsync().AsTask().Result)
 #pragma warning restore RA0004
@@ -612,8 +614,11 @@ namespace Robust.Shared.Prototypes
                 while (channelReader.TryRead(out var hooks))
                 {
                     hooks.AfterDeserialization();
+                    hookCount++;
                 }
             }
+            hookSw.Stop();
+            System.Console.WriteLine($"[protoload] hooks: dispatched {hookCount} in {hookSw.Elapsed.TotalMilliseconds:f0}ms");
 
             // Join task in case an exception was raised.
             instantiateTask.Wait();
@@ -627,6 +632,7 @@ namespace Robust.Shared.Prototypes
             var hookCtx = new SerializationHookContext(hooks.Writer, false);
             try
             {
+                var instantiateSw = RStopwatch.StartNew();
                 Parallel.For(0,
                     results.Length,
                     i =>
@@ -634,7 +640,10 @@ namespace Robust.Shared.Prototypes
                         ref var item = ref results[i];
                         item.Instance = TryReadPrototype(item.KindData.Type, item.Id, item.Mapping, hookCtx);
                     });
+                instantiateSw.Stop();
+                System.Console.WriteLine($"[protoload] instantiate: {results.Length} prototypes in {instantiateSw.Elapsed.TotalMilliseconds:f0}ms");
 
+                var combinedSw = RStopwatch.StartNew();
                 foreach (var item in results)
                 {
                     if (item.Instance == null)
@@ -642,6 +651,8 @@ namespace Robust.Shared.Prototypes
                     item.KindData.UnfrozenInstances ??= item.KindData.Instances.ToDictionary();
                     item.KindData.UnfrozenInstances[item.Id] = item.Instance;
                 }
+                combinedSw.Stop();
+                System.Console.WriteLine($"[protoload] combine: {combinedSw.Elapsed.TotalMilliseconds:f0}ms");
 
                 Freeze(kinds.Where(data => data.UnfrozenInstances != null));
             }

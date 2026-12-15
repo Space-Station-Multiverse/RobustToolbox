@@ -14,6 +14,7 @@ using Robust.Shared.Serialization.Markdown.Mapping;
 using Robust.Shared.Serialization.Markdown.Sequence;
 using Robust.Shared.Serialization.Markdown.Value;
 using Robust.Shared.Serialization.TypeSerializers.Implementations;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace Robust.Shared.Prototypes;
@@ -102,21 +103,42 @@ public partial class PrototypeManager
 
         var sawmill = _logManager.GetSawmill("eng");
 
+        var parseSw = RStopwatch.StartNew();
         var results = streams.AsParallel()
             .Select<ResPath, (ResPath, IEnumerable<ExtractedMappingData>)>(file =>
             {
                 try
                 {
                     var ignored = IsFileAbstract(file);
-                    using var reader = ReadFile(file, !overwrite);
 
-                    if (reader == null)
-                        return (file, Array.Empty<ExtractedMappingData>());
+                    // Web prototype-baking: if a pre-parsed (baked) copy of this file exists, skip the
+                    // (expensive) YAML parse entirely; the extract/merge pipeline below is identical.
+                    // Only used for the initial load (hot-reloads must re-read the live YAML).
+                    var bakedDocs = changed == null ? PrototypeBaking.BakedDocuments : null;
+                    IEnumerable<DataNodeDocument>? documents =
+                        bakedDocs != null && bakedDocs.TryGetValue(file, out var bd) ? bd : null;
+
+                    if (documents == null)
+                    {
+                        var reader = ReadFile(file, !overwrite);
+
+                        if (reader == null)
+                            return (file, Array.Empty<ExtractedMappingData>());
+
+                        // Parse fully while the reader is open (ParseYamlStream is lazy and MUST NOT
+                        // outlive the using).
+                        using (reader)
+                        {
+                            documents = DataNodeParser.ParseYamlStream(reader, internStrings: true).ToList();
+                        }
+                    }
 
                     var extractedList = new List<ExtractedMappingData>();
+                    var captured = PrototypeBaking.CaptureEnabled ? new List<DataNodeDocument>() : null;
                     var i = 0;
-                    foreach (var document in DataNodeParser.ParseYamlStream(reader, internStrings: true))
+                    foreach (var document in documents)
                     {
+                        captured?.Add(document);
                         i += 1;
                         LoadedData?.Invoke(document);
 
@@ -162,6 +184,9 @@ public partial class PrototypeManager
                         }
                     }
 
+                    if (captured != null)
+                        PrototypeBaking.Capture(file, captured);
+
                     return (file, extractedList);
                 }
                 catch (Exception e)
@@ -169,9 +194,12 @@ public partial class PrototypeManager
                     sawmill.Error($"Exception whilst loading prototypes from {file}:\n{e}");
                     return (file, Array.Empty<ExtractedMappingData>());
                 }
-            });
+            }).ToArray(); // materialize so the parse+extract cost is NOT hidden inside the merge enumeration below
+        parseSw.Stop();
+        System.Console.WriteLine($"[protoload] parse+extract: {streams.Length} files in {parseSw.Elapsed.TotalMilliseconds:f0}ms");
 
         var queue = Array.Empty<Queue<(ResPath File, IEnumerable<ExtractedMappingData> Result)>?>();
+        var mergeSw = RStopwatch.StartNew();
         foreach (var (file, result) in results)
         {
             if (IsFilePartial(file, out var index))
@@ -218,6 +246,8 @@ public partial class PrototypeManager
                 }
             }
         }
+        mergeSw.Stop();
+        System.Console.WriteLine($"[protoload] merge: {mergeSw.Elapsed.TotalMilliseconds:f0}ms");
     }
 
     private StreamReader? ReadFile(ResPath file, bool @throw = true)

@@ -31,6 +31,33 @@ namespace Robust.Client.Prototypes
 
         public override void LoadDefaultPrototypes(Dictionary<Type, HashSet<string>>? changed = null)
         {
+            // Web prototype-baking: if the content pack ships a pre-parsed "/prototypes.baked", absorb
+            // it instead of parsing the prototype YAML (the slowest step of the web load, ~20s). The
+            // downstream extract/merge/instantiate pipeline is unchanged, so this is safe to add and
+            // upstreamable (desktop packs without the file simply parse YAML as before).
+            if (changed == null)
+            {
+                try
+                {
+                    if (Resources.TryContentFileRead("/prototypes.baked", out var bakedStream))
+                    {
+                        using (bakedStream)
+                        {
+                            var buf = new byte[bakedStream.Length];
+                            bakedStream.ReadExactly(buf);
+                            PrototypeBaking.SetBakedData(buf);
+                        }
+
+                        System.Console.WriteLine($"[baking] loaded {PrototypeBaking.BakedDocuments?.Count ?? 0} baked prototype files");
+                    }
+                }
+                catch (Exception e)
+                {
+                    System.Console.WriteLine($"[baking] failed to load baked prototypes, falling back to YAML: {e.Message}");
+                    PrototypeBaking.BakedDocuments = null;
+                }
+            }
+
             LoadDirectory(new("/EnginePrototypes/"), changed: changed);
             LoadDirectory(_controller.Options.PrototypeDirectory, changed: changed);
             ResolveResults();
