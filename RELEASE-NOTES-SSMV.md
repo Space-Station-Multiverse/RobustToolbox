@@ -33,8 +33,6 @@ END TEMPLATE-->
 
 ## Master
 
-* Backport upstream security fix for Lidgren ack packet numbering (GHSA-gm8w-55rc-xq58)
-
 ### Breaking changes
 
 *None yet*
@@ -54,6 +52,11 @@ END TEMPLATE-->
 ### Internal
 
 *None yet*
+
+
+## mv-April2025-1.0.10
+
+* Backport upstream security fix for Lidgren ack packet numbering (GHSA-gm8w-55rc-xq58)
 
 
 ## mv-April2025-1.0.9
