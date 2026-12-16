@@ -1,3 +1,4 @@
+ Copyright (c) 2023-2026 Space Station Multiverse Contributors
  Copyright (c) 2019 Space Station 14 Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
