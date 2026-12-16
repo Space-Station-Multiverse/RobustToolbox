@@ -1644,7 +1644,9 @@ namespace Robust.Shared
         /// Enable Discord rich presence integration.
         /// </summary>
         public static readonly CVarDef<bool> DiscordEnabled =
-            CVarDef.Create("discord.enabled", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+            CVarDef.Create("discord.enabled", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+            // (MV - defaulting this to false until someone re-implements it for MV, as currently it would use
+            // wizden's icon/url/etc)
 
         public static readonly CVarDef<string> DiscordRichPresenceMainIconId =
             CVarDef.Create("discord.rich_main_icon_id", "devstation", CVar.SERVER | CVar.REPLICATED);
@@ -1759,7 +1761,7 @@ namespace Robust.Shared
         /// Comma-separated list of URLs of hub servers to advertise to.
         /// </summary>
         public static readonly CVarDef<string> HubUrls =
-            CVarDef.Create("hub.hub_urls", "https://hub.spacestation14.com/", CVar.SERVERONLY);
+            CVarDef.Create("hub.hub_urls", "https://spacestationmultiverse.com/hub/", CVar.SERVERONLY);
 
         /// <summary>
         /// URL of this server to advertise.
