@@ -70,7 +70,10 @@ namespace Robust.Shared
         /// <summary>
         /// Trust an <c>X-Real-IP</c> header sent by a reverse proxy (nginx) when accepting the
         /// browser WebSocket game transport. Disabled by default: the socket's remote address is
-        /// used unless the server is explicitly deployed behind a trusted proxy.
+        /// used unless the server is explicitly deployed behind a trusted proxy. A proxy running on
+        /// the SAME host is always trusted (a real remote client cannot fake a loopback source), so
+        /// the web-client relay already presents real addresses when served through the local
+        /// <c>Tools/serve.py</c> proxy regardless of this cvar.
         /// </summary>
         public static readonly CVarDef<bool> NetTrustXRealIp =
             CVarDef.Create("net.trust_x_real_ip", false, CVar.ARCHIVE | CVar.SERVERONLY);

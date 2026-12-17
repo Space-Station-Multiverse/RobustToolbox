@@ -225,7 +225,14 @@ internal static class ServerGameWebSocket
     private static IPEndPoint GetClientEndPoint(IStatusHandlerContext context)
     {
         var remote = context.RemoteEndPoint;
-        if (!_trustXRealIp)
+
+        // Trust a forwarded X-Real-IP whenever the request came from a reverse proxy on this host
+        // (loopback). A real remote browser can never fake a loopback source, so a local proxy's
+        // X-Real-IP is always trustworthy; this is what lets a same-box Tools/serve.py proxy present
+        // the browser's actual address instead of 127.0.0.1. net.trust_x_real_ip still gates trust
+        // for NON-loopback (remote proxy / direct) connections.
+        var trustHeader = _trustXRealIp || IPAddress.IsLoopback(remote.Address);
+        if (!trustHeader)
             return remote;
 
         if (!context.RequestHeaders.TryGetValue("X-Real-IP", out var values))
