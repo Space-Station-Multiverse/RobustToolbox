@@ -430,6 +430,20 @@ namespace Robust.Shared.Maths.Tests
         }
 
         [Test]
+        public void ComponentWiseMultiplication()
+        {
+            var a = new Color(0.5f, 0.25f, 0.75f, 0.35f);
+            var b = new Color(0.8f, 0.4f, 0.2f, 0.6f);
+
+            var result = a * b;
+
+            Assert.That(result.R, Is.EqualTo(0.4f).Within(1e-6f));
+            Assert.That(result.G, Is.EqualTo(0.1f).Within(1e-6f));
+            Assert.That(result.B, Is.EqualTo(0.15f).Within(1e-6f));
+            Assert.That(result.A, Is.EqualTo(0.21f).Within(1e-6f));
+        }
+
+        [Test]
         public void FromHex([ValueSource(nameof(HexColorsParsingSource))] (string hex, Color expected) data)
         {
             var (hex, expected) = data;

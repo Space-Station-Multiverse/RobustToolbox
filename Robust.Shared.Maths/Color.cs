@@ -1234,7 +1234,14 @@ namespace Robust.Shared.Maths
         ///     Component wise multiplication of two colors.
         /// </summary>
         public static Color operator *(in Color a, in Color b)
-            => new(a.RGBA * b.RGBA);
+        {
+            // Browser WASM can alias SIMD temporaries created by these bitcasts, corrupting color
+            // channels. Native platforms keep the vectorized path; browsers avoid that runtime bug.
+            if (OperatingSystem.IsBrowser())
+                return new(a.R * b.R, a.G * b.G, a.B * b.B, a.A * b.A);
+
+            return new(a.RGBA * b.RGBA);
+        }
 
         /// <summary>
         ///     Converts a <see cref="Color"/> instance into a hex color <see cref="System.String"/>.
