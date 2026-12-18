@@ -618,7 +618,7 @@ namespace Robust.Shared.Prototypes
                 }
             }
             hookSw.Stop();
-            System.Console.WriteLine($"[protoload] hooks: dispatched {hookCount} in {hookSw.Elapsed.TotalMilliseconds:f0}ms");
+            Sawmill?.Verbose($"[protoload] hooks: dispatched {hookCount} in {hookSw.Elapsed.TotalMilliseconds:f0}ms");
 
             // Join task in case an exception was raised.
             instantiateTask.Wait();
@@ -641,7 +641,7 @@ namespace Robust.Shared.Prototypes
                         item.Instance = TryReadPrototype(item.KindData.Type, item.Id, item.Mapping, hookCtx);
                     });
                 instantiateSw.Stop();
-                System.Console.WriteLine($"[protoload] instantiate: {results.Length} prototypes in {instantiateSw.Elapsed.TotalMilliseconds:f0}ms");
+                Sawmill?.Verbose($"[protoload] instantiate: {results.Length} prototypes in {instantiateSw.Elapsed.TotalMilliseconds:f0}ms");
 
                 var combinedSw = RStopwatch.StartNew();
                 foreach (var item in results)
@@ -652,7 +652,7 @@ namespace Robust.Shared.Prototypes
                     item.KindData.UnfrozenInstances[item.Id] = item.Instance;
                 }
                 combinedSw.Stop();
-                System.Console.WriteLine($"[protoload] combine: {combinedSw.Elapsed.TotalMilliseconds:f0}ms");
+                Sawmill?.Verbose($"[protoload] combine: {combinedSw.Elapsed.TotalMilliseconds:f0}ms");
 
                 Freeze(kinds.Where(data => data.UnfrozenInstances != null));
             }

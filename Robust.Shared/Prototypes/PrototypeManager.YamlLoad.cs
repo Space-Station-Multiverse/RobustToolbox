@@ -196,7 +196,7 @@ public partial class PrototypeManager
                 }
             }).ToArray(); // materialize so the parse+extract cost is NOT hidden inside the merge enumeration below
         parseSw.Stop();
-        System.Console.WriteLine($"[protoload] parse+extract: {streams.Length} files in {parseSw.Elapsed.TotalMilliseconds:f0}ms");
+        Sawmill?.Verbose($"[protoload] parse+extract: {streams.Length} files in {parseSw.Elapsed.TotalMilliseconds:f0}ms");
 
         var queue = Array.Empty<Queue<(ResPath File, IEnumerable<ExtractedMappingData> Result)>?>();
         var mergeSw = RStopwatch.StartNew();
@@ -247,7 +247,7 @@ public partial class PrototypeManager
             }
         }
         mergeSw.Stop();
-        System.Console.WriteLine($"[protoload] merge: {mergeSw.Elapsed.TotalMilliseconds:f0}ms");
+        Sawmill?.Verbose($"[protoload] merge: {mergeSw.Elapsed.TotalMilliseconds:f0}ms");
     }
 
     private StreamReader? ReadFile(ResPath file, bool @throw = true)
