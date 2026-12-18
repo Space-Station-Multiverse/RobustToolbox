@@ -5,6 +5,7 @@ using Robust.Shared.Serialization.Manager;
 
 namespace Robust.Shared.Serialization;
 
+[NotContentImplementable(false)]
 public interface ISerializationGenerated<T> : ISerializationGenerated
 {
     /// <seealso cref="ISerializationManager.CopyTo"/>
@@ -28,6 +29,7 @@ public interface ISerializationGenerated<T> : ISerializationGenerated
     T Instantiate();
 }
 
+[NotContentImplementable(false)]
 public interface ISerializationGenerated
 {
     /// <seealso cref="ISerializationManager.CopyTo"/>

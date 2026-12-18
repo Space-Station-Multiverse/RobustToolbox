@@ -10,6 +10,7 @@ namespace Robust.Shared.GameObjects
     ///     Instances are dynamically instantiated by a <c>ComponentFactory</c>, and will have their IoC Dependencies resolved.
     /// </remarks>
     [ImplicitDataDefinitionForInheritors]
+    [NotContentImplementable(false)]
     public partial interface IComponent
     {
         /// <summary>
