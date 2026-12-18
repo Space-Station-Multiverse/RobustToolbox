@@ -78,6 +78,11 @@ namespace Robust.Shared.ContentPack
 
         public void SetEnableSandboxing(bool sandboxing)
         {
+#if FULL_RELEASE
+            if (_sandboxingEnabled && !sandboxing)
+                throw new InvalidOperationException("Attempted to disable sandboxing in the current session. You must instead start the session with sandboxing disabled.");
+#endif
+
             _sandboxingEnabled = sandboxing;
             Sawmill.Debug("{0} sandboxing", sandboxing ? "ENABLING" : "DISABLING");
         }
@@ -110,7 +115,7 @@ namespace Robust.Shared.ContentPack
         {
             var sw = Stopwatch.StartNew();
             Sawmill.Debug("LOADING modules");
-            var files = new Dictionary<string, (ResPath Path, MemoryStream data, string[] references)>();
+            var files = new Dictionary<string, (ResPath Path, MemoryStream data, string[] references)>(StringComparer.OrdinalIgnoreCase);
 
             // Find all modules we want to load.
             foreach (var fullPath in paths)
@@ -120,11 +125,17 @@ namespace Robust.Shared.ContentPack
                 asmFile.CopyTo(ms);
 
                 ms.Position = 0;
-                var refData = GetAssemblyReferenceData(ms);
-                if (refData == null)
-                    continue;
 
-                var (asmRefs, asmName) = refData.Value;
+                var (asmRefs, asmName, skip) = GetAssemblyReferenceData(ms);
+
+                if (!string.Equals(fullPath.FilenameWithoutExtension, asmName, StringComparison.OrdinalIgnoreCase))
+                {
+                    Sawmill.Error($"Module '{fullPath}' contains an assembly which is different from its filename: {asmName}");
+                    return false;
+                }
+
+                if (skip)
+                    continue;
 
                 if (!files.TryAdd(asmName, (fullPath, ms, asmRefs)))
                 {
@@ -139,7 +150,7 @@ namespace Robust.Shared.ContentPack
                 var checkerSw = Stopwatch.StartNew();
 
                 var typeChecker = MakeTypeChecker();
-                var resolver = typeChecker.CreateResolver();
+                using var resolver = typeChecker.CreateResolver(files.ToDictionary(kv => kv.Key, kv => kv.Value.data.ToArray(), StringComparer.OrdinalIgnoreCase));
 
                 Parallel.ForEach(files, pair =>
                 {
@@ -207,10 +218,11 @@ namespace Robust.Shared.ContentPack
             return true;
         }
 
-        private (string[] refs, string name)? GetAssemblyReferenceData(Stream stream)
+        private (string[] refs, string name, bool skip) GetAssemblyReferenceData(Stream stream)
         {
             using var reader = ModLoader.MakePEReader(stream, leaveOpen: true);
             var metaReader = reader.GetMetadataReader();
+            var skip = false;
 
             var name = metaReader.GetString(metaReader.GetAssemblyDefinition().Name);
 
@@ -219,12 +231,15 @@ namespace Robust.Shared.ContentPack
             if (_sandboxingEnabled && TryFindSkipIfSandboxed(metaReader))
             {
                 Sawmill.Debug("Module {ModuleName} has SkipIfSandboxedAttribute, ignoring.", name);
-                return null;
+                skip = true;
             }
 
             return (metaReader.AssemblyReferences
-                .Select(a => metaReader.GetAssemblyReference(a))
-                .Select(a => metaReader.GetString(a.Name)).ToArray(), name);
+                .Select(metaReader.GetAssemblyReference)
+                .Select(a => metaReader.GetString(a.Name))
+                .ToArray(),
+                name,
+                skip);
         }
 
         private static bool TryFindSkipIfSandboxed(MetadataReader reader)
@@ -502,7 +517,7 @@ namespace Robust.Shared.ContentPack
 
         private AssemblyTypeChecker MakeTypeChecker()
         {
-            return new(_res, LogManager.GetSawmill("res.typecheck"))
+            return new(LogManager.GetSawmill("res.typecheck"))
             {
                 VerifyIL = _sandboxingEnabled,
                 DisableTypeCheck = !_sandboxingEnabled,
