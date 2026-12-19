@@ -54,6 +54,11 @@ END TEMPLATE-->
 *None yet*
 
 
+## mv-October2026-1.0.11
+
+* Upstream client-side sandbox escape security fix (Dec 18, 2026)
+
+
 ## mv-October2026-1.0.10
 
 * Upstream security fix for Lidgren ack packet numbering (GHSA-gm8w-55rc-xq58)
