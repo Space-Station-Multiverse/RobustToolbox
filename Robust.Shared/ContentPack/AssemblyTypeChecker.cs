@@ -128,6 +128,16 @@ namespace Robust.Shared.ContentPack
                 return false;
             }
 
+#pragma warning disable RA0004
+            var loadedConfig = _config.Result;
+#pragma warning restore RA0004
+
+            if (!loadedConfig.AllowedAssemblyPrefixes.Any(allowedNamePrefix => asmName.StartsWith(allowedNamePrefix, StringComparison.Ordinal)))
+            {
+                _sawmill.Error($"Assembly name '{asmName}' is not allowed for a content assembly");
+                return false;
+            }
+
             if (VerifyIL)
             {
                 if (!DoVerifyIL(asmName, resolver, peReader, reader))
@@ -176,10 +186,6 @@ namespace Robust.Shared.ContentPack
                 return true;
             }
 
-#pragma warning disable RA0004
-            var loadedConfig = _config.Result;
-#pragma warning restore RA0004
-
             CheckNotContentImplementable(reader, resolver, errors);
 
             var badRefs = new ConcurrentBag<EntityHandle>();
@@ -191,7 +197,8 @@ namespace Robust.Shared.ContentPack
             // we won't have to check that any types in their type arguments are whitelisted.
             foreach (var (handle, type) in types)
             {
-                if (!IsTypeAccessAllowed(loadedConfig, type, out _))
+                // The runtime matches attributes like UnsafeAccessor by name alone.
+                if (type.Name.Contains('.') || !IsTypeAccessAllowed(loadedConfig, type, out _))
                 {
                     errors.Add(new SandboxError($"Access to type not allowed: {type}"));
                     badRefs.Add(handle);
@@ -218,6 +225,12 @@ namespace Robust.Shared.ContentPack
 
             CheckMemberReferences(loadedConfig, members, errors, badRefs, reader, resolver);
 
+            CheckInitOnlyWrites(peReader, reader, members, resolver, errors);
+
+            CheckReadOnlyRefs(peReader, reader, members, resolver, errors);
+
+            _sawmill.Debug($"Readonly references... {fullStopwatch.ElapsedMilliseconds}ms");
+
             foreach (var error in errors)
             {
                 _sawmill.Error($"Sandbox violation: {error.Message}");
@@ -226,6 +239,8 @@ namespace Robust.Shared.ContentPack
 #if TOOLS
             if (!badRefs.IsEmpty)
             {
+                _sawmill.Info("Started search for originator of bad references...");
+
                 ReportBadReferences(peReader, reader, badRefs);
             }
 #endif
@@ -289,6 +304,16 @@ namespace Robust.Shared.ContentPack
                         var type = GetTypeFromDefinition(reader, res.Type);
                         msg = $"{msg}, type: {type}";
                     }
+
+                    foreach (var argument in res.ErrorArguments)
+                    {
+                        if (argument.Name == "Token" && argument.Value is int token)
+                            msg = $"{msg}, {argument.Name} 0x{token:X8}";
+                        else if (argument.Name == "Offset" && argument.Value is int offset)
+                            msg = $"{msg}, {argument.Name} IL_{offset:X4}";
+                        else
+                            msg = $"{msg}, {argument.Name} {argument.Value}";
+                    }
                 }
                 catch (UnsupportedMetadataException e)
                 {
@@ -297,6 +322,9 @@ namespace Robust.Shared.ContentPack
 
                 verifyErrors = true;
                 _sawmill.Error(msg);
+
+                if (!res.Method.IsNil)
+                    PrintCompilerGeneratedMethodUsage(peReader, reader, res.Method);
             }
 
             _sawmill.Debug($"{name}: Verified IL in {sw.Elapsed.TotalMilliseconds}ms");
@@ -307,6 +335,24 @@ namespace Robust.Shared.ContentPack
             }
 
             return true;
+        }
+
+        private void PrintCompilerGeneratedMethodUsage(
+            PEReader peReader,
+            MetadataReader reader,
+            MethodDefinitionHandle method)
+        {
+#if TOOLS
+            var methodDef = reader.GetMethodDefinition(method);
+            var type = GetTypeFromDefinition(reader, methodDef.GetDeclaringType());
+
+            if (!type.Name.Contains('<'))
+                return;
+
+            _sawmill.Error("Hint: method is compiler-generated. Check for params collections and/or collection expressions:");
+
+            ReportBadReferences(peReader, reader, [method]);
+#endif
         }
 
         private static string FormatMethodName(MetadataReader reader, MethodDefinition method)
@@ -362,6 +408,48 @@ namespace Robust.Shared.ContentPack
                     }
                 }
             }
+
+            // ILVerify does not track the lifetime of refs stored in these, so they can outlive the stack they point to.
+            var provider = new TypeProvider();
+            foreach (var fieldHandle in reader.FieldDefinitions)
+            {
+                var field = reader.GetFieldDefinition(fieldHandle);
+                var fieldType = field.DecodeSignature(provider, 0);
+                if (IsByRef(fieldType) || IsTypedReference(fieldType))
+                {
+                    var type = GetTypeFromDefinition(reader, field.GetDeclaringType());
+                    errors.Add(new SandboxError($"Ref fields are not allowed: {type}.{reader.GetString(field.Name)}"));
+                }
+            }
+
+            foreach (var methodHandle in reader.MethodDefinitions)
+            {
+                var method = reader.GetMethodDefinition(methodHandle);
+                var signature = method.DecodeSignature(provider, 0);
+                if (IsTypedReference(signature.ReturnType) || signature.ParameterTypes.Any(IsTypedReference))
+                    errors.Add(new SandboxError($"TypedReference is not allowed: {FormatMethodName(reader, method)}"));
+            }
+        }
+
+        private static bool IsByRef(MType type)
+        {
+            return type switch
+            {
+                MTypeByRef => true,
+                MTypeModified modified => IsByRef(modified.UnmodifiedType),
+                _ => false
+            };
+        }
+
+        private static bool IsTypedReference(MType type)
+        {
+            return type switch
+            {
+                MTypePrimitive primitive => primitive.TypeCode == PrimitiveTypeCode.TypedReference,
+                MTypeByRef byRef => IsTypedReference(byRef.ElementType),
+                MTypeModified modified => IsTypedReference(modified.UnmodifiedType),
+                _ => false
+            };
         }
 
         /// <summary>
@@ -379,10 +467,27 @@ namespace Robust.Shared.ContentPack
             {
                 var typeDef = reader.GetTypeDefinition(typeDefHandle);
 
-                if (typeDef.IsNested)
-                    continue;
-
                 var ns = reader.GetString(typeDef.Namespace);
+                var name = reader.GetString(typeDef.Name);
+
+                // A dotted name is indistinguishable from a namespace to the runtime.
+                // Compiler-generated names can contain dots, but always start with '<'.
+                if (name.Contains('.') && !name.StartsWith('<'))
+                {
+                    var type = GetTypeFromDefinition(reader, typeDefHandle);
+                    errors.Add(new SandboxError($"Type names may not contain dots: {type}"));
+                }
+
+                if (typeDef.IsNested)
+                {
+                    if (ns.Length != 0)
+                    {
+                        var type = GetTypeFromDefinition(reader, typeDefHandle);
+                        errors.Add(new SandboxError($"Nested types may not have a namespace: {ns}, {type}"));
+                    }
+
+                    continue;
+                }
 
                 var allowed = false;
                 foreach (var allowedNamespace in sandboxConfig.AllowedDefinedNamespaces)
@@ -557,14 +662,14 @@ namespace Robust.Shared.ContentPack
 
         private void CheckInheritance(
             SandboxConfig sandboxConfig,
-            List<(MType type, MType parent, ArraySegment<MType> interfaceImpls)> inherited,
+            List<(MType type, MType? parent, ArraySegment<MType> interfaceImpls)> inherited,
             ConcurrentBag<SandboxError> errors)
         {
             // This inheritance whitelisting primarily serves to avoid content doing funny stuff
             // by e.g. inheriting Type.
             foreach (var (type, baseType, interfaces) in inherited)
             {
-                if (!CanInherit(baseType))
+                if (baseType != null && !CanInherit(baseType))
                 {
                     errors.Add(new SandboxError($"Inheriting of type not allowed: {baseType} (by {type})"));
                 }
@@ -581,12 +686,12 @@ namespace Robust.Shared.ContentPack
                 {
                     var realBaseType = inheritType switch
                     {
-                        MTypeGeneric generic => (MTypeReferenced) generic.GenericType,
+                        MTypeGeneric generic => generic.GenericType as MTypeReferenced,
                         MTypeReferenced referenced => referenced,
-                        _ => throw new InvalidOperationException() // Can't happen.
+                        _ => null
                     };
 
-                    if (!IsTypeAccessAllowed(sandboxConfig, realBaseType, out var cfg))
+                    if (realBaseType == null || !IsTypeAccessAllowed(sandboxConfig, realBaseType, out var cfg))
                     {
                         return false;
                     }
@@ -635,7 +740,7 @@ namespace Robust.Shared.ContentPack
             // Check if in whitelisted namespaces.
             foreach (var whNamespace in sandboxConfig.WhitelistedNamespaces)
             {
-                if (type.Namespace.StartsWith(whNamespace))
+                if (type.Namespace.StartsWith(whNamespace, StringComparison.Ordinal))
                 {
                     cfg = TypeConfig.DefaultAll;
                     return true;
@@ -773,21 +878,18 @@ namespace Robust.Shared.ContentPack
                 .ToList()!;
         }
 
-        private List<(MType type, MType parent, ArraySegment<MType> interfaceImpls)> GetExternalInheritedTypes(
+        private List<(MType type, MType? parent, ArraySegment<MType> interfaceImpls)> GetExternalInheritedTypes(
             MetadataReader reader,
             ConcurrentBag<SandboxError> errors)
         {
-            var list = new List<(MType, MType, ArraySegment<MType>)>();
+            var list = new List<(MType, MType?, ArraySegment<MType>)>();
             foreach (var typeDefHandle in reader.TypeDefinitions)
             {
                 var typeDef = reader.GetTypeDefinition(typeDefHandle);
                 ArraySegment<MType> interfaceImpls;
                 MTypeDefined type = GetTypeFromDefinition(reader, typeDefHandle);
 
-                if (!ParseInheritType(type, typeDef.BaseType, out var parent))
-                {
-                    continue;
-                }
+                ParseInheritType(type, typeDef.BaseType, out var parent);
 
                 var interfaceImplsCollection = typeDef.GetInterfaceImplementations();
                 if (interfaceImplsCollection.Count == 0)
@@ -811,7 +913,8 @@ namespace Robust.Shared.ContentPack
                     interfaceImpls = interfaceImpls[..i];
                 }
 
-                list.Add((type, parent, interfaceImpls));
+                if (parent != null || interfaceImpls.Count != 0)
+                    list.Add((type, parent, interfaceImpls));
             }
 
             return list;
@@ -850,19 +953,17 @@ namespace Robust.Shared.ContentPack
                         {
                             // Ensure this isn't a self-defined type.
                             // This can happen due to generics.
+                            type = null;
                             return false;
                         }
 
-                        break;
+                        return true;
 
                     default:
                         errors.Add(new SandboxError(
                             $"Unsupported BaseType of kind {handle.Kind} on type {ownerType}"));
                         return false;
                 }
-
-                type = default!;
-                return false;
             }
         }
 

@@ -1,4 +1,5 @@
-﻿using NUnit.Framework;
+﻿using System;
+using NUnit.Framework;
 using Robust.Shared.IoC;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
@@ -243,5 +244,12 @@ public sealed partial class DataRecordTest : SerializationTest
             Assert.That(newMapping.TryGet<ValueDataNode>("integer", out var integerNode));
             Assert.That(integerNode!.Value, Is.EqualTo("2"));
         });
+    }
+
+    [Test]
+    public void DelegateCannotBeInstantiated()
+    {
+        var serialization = (SerializationManager) Serialization;
+        Assert.That(() => serialization.GetOrCreateInstantiator<Action>(true), Throws.ArgumentException);
     }
 }

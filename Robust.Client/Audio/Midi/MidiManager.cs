@@ -123,7 +123,7 @@ internal sealed partial class MidiManager : IMidiManager
 
     private const string ContentCustomSoundfontDirectory = "/Audio/MidiCustom/";
 
-    private static ResPath CustomSoundfontDirectory = new("/soundfonts/");
+    internal static readonly ResPath CustomSoundfontDirectory = new("/soundfonts/");
 
     private readonly ResourceLoaderCallbacks _soundfontLoaderCallbacks;
 
@@ -167,7 +167,12 @@ internal sealed partial class MidiManager : IMidiManager
         // not a directory, preserve the old file and create an actual directory
         else if (!_resourceManager.UserData.IsDir(CustomSoundfontDirectory))
         {
-            _resourceManager.UserData.Rename(CustomSoundfontDirectory, CustomSoundfontDirectory.WithName(CustomSoundfontDirectory.Filename + ".old"));
+            var oldFile = CustomSoundfontDirectory.WithName(CustomSoundfontDirectory.Filename + ".old");
+            if (_resourceManager.UserData is WritableDirProvider provider)
+                provider.RenameProtected(CustomSoundfontDirectory, oldFile);
+            else
+                _resourceManager.UserData.Rename(CustomSoundfontDirectory, oldFile);
+
             _resourceManager.UserData.CreateDir(CustomSoundfontDirectory);
         }
 
@@ -604,6 +609,12 @@ internal sealed partial class MidiManager : IMidiManager
                 {
                     if (!resourceCache.TryContentFileRead(filename, out stream))
                         return IntPtr.Zero;
+
+                    var data = stream.CopyToArray();
+                    if (!IsSafeSoundfont(data))
+                        throw new InvalidOperationException($"Content soundfont is malformed: {filename}");
+
+                    stream = new MemoryStream(data, writable: false);
                 }
                 // is it in userdata?
                 else if (resourceCache.UserData.Exists(resourcePath))

@@ -390,7 +390,11 @@ namespace Robust.Client
 
             _prof.Initialize();
 
-            _resManager.Initialize(Options.LoadConfigAndUserData ? userDataDir : null);
+            _resManager.Initialize(
+                Options.LoadConfigAndUserData ? userDataDir : null,
+                hideUserDataDir: true,
+                new ResPath(Options.ConfigFileName).ToRootedPath(),
+                MidiManager.CustomSoundfontDirectory);
 
             var mountOptions = _commandLineArgs != null
                 ? MountOptions.Merge(_commandLineArgs.MountOptions, Options.MountOptions)
