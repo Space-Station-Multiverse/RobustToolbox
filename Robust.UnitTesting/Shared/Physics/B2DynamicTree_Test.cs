@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using NUnit.Framework;
@@ -32,6 +33,14 @@ namespace Robust.UnitTesting.Shared.Physics
             new(3, 3, 3, 3), // point off to the bottom right
             new(3, -3, 3, -3), // point off to the top right
         };
+
+        [Test]
+        public void InvalidIndicesThrow()
+        {
+            var tree = new B2DynamicTree<int>();
+            Assert.Throws<IndexOutOfRangeException>(() =>
+                tree.PartitionMid(new DynamicTree.Proxy[64], new Vector2[4], 64));
+        }
 
         [Test]
         public void AddAndQuery()
