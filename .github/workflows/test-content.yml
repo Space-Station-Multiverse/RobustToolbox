@@ -2,7 +2,7 @@ name: Test content master against engine
 
 on:
   push:
-    branches: [master, experimental]
+    branches: [master, experimental, April2025, August2025, October2026]
   merge_group:
   pull_request:
     types: [ opened, reopened, synchronize, ready_for_review ]
