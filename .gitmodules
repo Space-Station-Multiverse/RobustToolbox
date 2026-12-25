@@ -1,6 +1,7 @@
 [submodule "Lidgren.Network"]
 	path = Lidgren.Network/Lidgren.Network
-	url = https://github.com/space-wizards/lidgren-network-gen3.git
+	url = https://github.com/Space-Station-Multiverse/SSMV.Lidgren.Network.git
+	branch = experimental
 [submodule "XamlX"]
 	path = XamlX
 	url = https://github.com/space-wizards/XamlX
