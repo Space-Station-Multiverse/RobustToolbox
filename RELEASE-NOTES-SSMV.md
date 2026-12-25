@@ -33,9 +33,6 @@ END TEMPLATE-->
 
 ## Master
 
-* Ports in upstream's recursion guards
-* Ports in upstream's security fix for URI escape (GHSA-x2h8-cfww-3ww5)
-
 ### Breaking changes
 
 *None yet*
@@ -55,6 +52,12 @@ END TEMPLATE-->
 ### Internal
 
 *None yet*
+
+
+## mv-October2026-1.0.12
+
+* Ports in upstream's recursion guards
+* Ports in upstream's security fix for URI escape (GHSA-x2h8-cfww-3ww5)
 
 
 ## mv-October2026-1.0.11
