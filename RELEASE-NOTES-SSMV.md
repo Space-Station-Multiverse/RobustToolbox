@@ -33,6 +33,8 @@ END TEMPLATE-->
 
 ## Master
 
+* Ports in upstream's additional security hardening
+
 ### Breaking changes
 
 *None yet*
