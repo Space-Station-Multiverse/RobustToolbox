@@ -33,8 +33,6 @@ END TEMPLATE-->
 
 ## Master
 
-* Ports in upstream's additional security hardening
-
 ### Breaking changes
 
 *None yet*
@@ -54,6 +52,11 @@ END TEMPLATE-->
 ### Internal
 
 *None yet*
+
+
+## mv-August2025-1.0.13
+
+* Ports in upstream's additional security hardening
 
 
 ## mv-August2025-1.0.12
