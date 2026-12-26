@@ -34,6 +34,7 @@ END TEMPLATE-->
 ## Master
 
 * Upstream client-side sandbox escape security fix (Dec 18, 2026)
+* Ports in upstream's additional security hardening
 
 ### Breaking changes
 
