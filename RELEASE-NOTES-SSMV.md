@@ -35,6 +35,7 @@ END TEMPLATE-->
 
 * Ports in upstream's recursion guards
 * Ports in upstream's security fix for URI escape (GHSA-x2h8-cfww-3ww5)
+* Ports in upstream's additional security hardening
 
 ### Breaking changes
 
